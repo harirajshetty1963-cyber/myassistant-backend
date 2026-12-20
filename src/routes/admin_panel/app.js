@@ -983,9 +983,13 @@ function selfCheckCard(id) {
   const status = h("span", { class: "sub" }, "");
   const ask = h("button", { class: "btn", onclick: async () => {
     try {
-      await api("/users/" + id + "/diagnostics/request", { method: "POST" });
-      toast("Asked. It runs the next time they open the app or come back to it.");
+      const r = await api("/users/" + id + "/diagnostics/request", { method: "POST" });
+      toast(r.pushed
+        ? "Asked. The phone was pinged and runs it within seconds if the app is open (older app builds: on next open)."
+        : "Asked, but the phone could not be pinged (" + (r.pushError || "no device") + "). It runs the next time they open the app.");
       load();
+      // The report usually arrives within half a minute of the ping.
+      setTimeout(load, 15000); setTimeout(load, 45000);
     } catch (e) { toast(e.message, true); }
   } }, "Request self-check");
   const when = (ms) => new Date(Number(ms)).toLocaleString();
@@ -993,7 +997,8 @@ function selfCheckCard(id) {
     try {
       const d = await api("/users/" + id + "/diagnostics");
       const r = d.request;
-      status.textContent = r && Number(r.done_at) === 0 ? `Requested ${timeAgo(r.requested_at)} — waiting for the phone` : "";
+      status.textContent = r && Number(r.done_at) === 0 ? `Requested ${timeAgo(r.requested_at)} — waiting for the phone`
+        : r && Number(r.done_at) > 0 ? `Last request ${timeAgo(r.requested_at)}, received ${timeAgo(r.done_at)}` : "";
       if (!d.reports.length) { body.replaceChildren(h("div", { class: "chart-empty" }, "No self-checks yet.")); return; }
       body.replaceChildren(...d.reports.map((rep, i) => {
         const log = h("pre", { style: "display:none; max-height:360px; overflow:auto; white-space:pre-wrap; font-size:12px;" },
@@ -2298,6 +2303,52 @@ const fmtLen = (ms) => {
   return m ? `${m}m ${String(s % 60).padStart(2, "0")}s` : `${s}s`;
 };
 
+/* A WHOLE CONVERSATION (2026-12-20, live/sessionAudio.js): mic on the left
+   channel, her voice on the right, on one timeline. Each event is a link
+   that plays from a moment before it; cut-offs are marked with their cause. */
+const EVENT_LABEL = { cut: "Cut off", reply: "She starts", heard: "User speaks", interrupt: "Interrupt button",
+  dropped: "Connection lost", server: "Server heard speech", closed: "Closed", start: "Start", end: "End" };
+function convCell(r, player) {
+  const evs = Object.values(r.events || {}).flat().filter(Boolean).sort((a, b) => a.atMs - b.atMs);
+  const cuts = evs.filter((e) => e.kind === "cut");
+  const at = (ms) => { const s = Math.floor(ms / 1000); return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`; };
+  const jump = (ms) => (e) => {
+    e.preventDefault();
+    if (!player.src) return;
+    player.preload = "auto";
+    const go = () => { player.currentTime = Math.max(0, ms / 1000 - 3); player.play().catch(() => {}); };
+    if (player.readyState >= 1) go(); else { player.addEventListener("loadedmetadata", go, { once: true }); player.load(); }
+  };
+  const list = h("div", { style: "display:none; margin-top:6px; max-height:260px; overflow:auto;" },
+    ...evs.map((e) => h("div", { class: e.kind === "cut" ? "" : "faint" },
+      h("a", { href: "#", onclick: jump(e.atMs) }, at(e.atMs)), " ",
+      EVENT_LABEL[e.kind] || e.kind, e.detail ? " — " + e.detail : "")));
+  const words = h("div", { style: "display:none; margin-top:6px; max-height:320px; overflow:auto;" });
+  const toggle = (el, fill) => async (e) => {
+    e.preventDefault();
+    const show = el.style.display === "none";
+    el.style.display = show ? "block" : "none";
+    if (show && fill && !el.childElementCount) await fill(el);
+  };
+  const loadWords = async (el) => {
+    el.append(loading());
+    try {
+      const d = await api(`/recordings/${r.id}/transcript`);
+      el.replaceChildren(...(d.turns.length ? d.turns.map((t) => h("div", {},
+        h("span", { class: "faint" }, t.role === "user" ? "User: " : "Assistant: "), t.text,
+        t.cut_cause ? h("span", { class: "faint" }, " (cut by: " + t.cut_cause + ")") : null))
+        : [h("div", { class: "faint" }, "No words recorded for this conversation.")]));
+    } catch (err) { el.replaceChildren(h("div", { class: "faint" }, err.message)); }
+  };
+  return h("div", { style: "max-width:420px;" },
+    h("div", {}, h("b", {}, "Whole conversation"), h("span", { class: "faint" }, " · left: user mic, right: assistant")),
+    h("div", { class: cuts.length ? "" : "faint" }, cuts.length ? `${cuts.length} cut-off${cuts.length > 1 ? "s" : ""}` : "No cut-offs"),
+    h("div", {},
+      h("a", { href: "#", onclick: toggle(list) }, `Timeline (${evs.length})`), " · ",
+      h("a", { href: "#", onclick: toggle(words, loadWords) }, "Transcript")),
+    list, words);
+}
+
 async function viewRecordings() {
   shell("#/recordings", loading());
   // #/recordings/28 narrows to one user; the plain hash shows everyone.
@@ -2309,6 +2360,7 @@ async function viewRecordings() {
   const summary = h("div", { class: "page-sub" }, "");
 
   function row(r) {
+    const isConv = String(r.session_id || "").startsWith("conv:");
     // preload="none" matters: without it, opening this page would pull
     // down every recording on it at once.
     const player = h("audio", {
@@ -2326,16 +2378,19 @@ async function viewRecordings() {
           ? h("a", { href: "#/user/" + r.user_id }, r.user_name || "#" + r.user_id)
           : h("span", { class: "faint" }, "—")),
       h("td", { style: "white-space:nowrap;" }, fmtLen(r.duration_ms)),
-      h("td", { class: "sub" }, r.format === "wav"
+      h("td", { class: "sub" }, isConv
+        ? convCell(r, player)
+        : r.format === "wav"
         ? h("div", { style: "max-width:360px;" },
             h("div", {}, h("span", { class: "faint" }, "User: "), r.question || "—"),
-            h("div", { class: "sub" }, h("span", { class: "faint" }, "Assistant: "), r.answer || "—"))
+            h("div", { class: "sub" }, h("span", { class: "faint" }, "Assistant: "), r.answer || "—"),
+            r.cut_cause ? h("div", { class: "faint" }, "Cut by: " + r.cut_cause) : null)
         : String(r.turns || 0)),
       h("td", { class: "sub", style: "white-space:nowrap;" }, fmtBytes(r.bytes)),
       h("td", {}, player),
       h("td", { style: "white-space:nowrap;" },
         h("a", { class: "btn", href: `/admin-panel/api/recordings/${r.id}/audio`,
-                 download: `${r.format === "wav" ? "turn" : "call"}-${r.id}.${r.format === "wav" ? "wav" : "m4a"}` }, "Download"),
+                 download: `${isConv ? "conversation" : r.format === "wav" ? "turn" : "call"}-${r.id}.${r.format === "wav" ? "wav" : "m4a"}` }, "Download"),
         " ",
         h("button", {
           class: "btn danger",

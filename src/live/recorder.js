@@ -188,6 +188,8 @@ async function sweepEmptyDays() {
 
 async function list({ userId, limit = 50, offset = 0 } = {}) {
   await migrate();
+  // Whole-conversation rows (live/sessionAudio.js) add their columns.
+  await require("./sessionAudio").migrate();
   const params = [];
   // Only recordings of people who said yes, made after they said it.
   let where = "r.state = 'ready' AND " +
@@ -203,6 +205,10 @@ async function list({ userId, limit = 50, offset = 0 } = {}) {
     // the panel instead of passing for a user with no name.
     `SELECT r.id, r.user_id, u.name AS user_name, (u.id IS NOT NULL) AS user_exists,
             r.session_id, r.started_at, r.duration_ms, r.bytes, r.turns, r.format,
+            r.events, r.conversation_id,
+            (SELECT a.cut_cause FROM conversation_turns a
+              WHERE r.session_id LIKE 'turn:%' AND a.user_id = r.user_id AND a.role = 'assistant'
+                AND a.turn_id = substr(r.session_id, 6) ORDER BY a.id LIMIT 1) AS cut_cause,
             -- A per-turn row (src/live/turnAudio.js) is keyed turn:<id>; its
             -- words sit in conversation_turns under that id.
             (SELECT q.text FROM conversation_turns q
@@ -220,8 +226,9 @@ async function list({ userId, limit = 50, offset = 0 } = {}) {
 
 async function get(id) {
   await migrate();
+  await require("./sessionAudio").migrate();
   const rows = await query(
-    `SELECT id, user_id, session_id, file, bytes, duration_ms, started_at, format
+    `SELECT id, user_id, session_id, file, bytes, duration_ms, started_at, format, conversation_id
        FROM live_recordings WHERE id = $1 AND state = 'ready'
         AND ${require("../users/helpImprove").reviewableSql("user_id", "started_at")}`,
     [Number(id) || 0]);

@@ -126,6 +126,39 @@ router.post("/turn-audio", turnAudioUpload.fields([{ name: "user", maxCount: 1 }
   });
 
 /**
+ * THE WHOLE CONVERSATION'S AUDIO (2026-12-20, src/live/sessionAudio.js):
+ * one piece of a session's stereo timeline (mic left, her voice right),
+ * placed at offset_ms in one WAV per conversation, with its events.
+ */
+const sessionAudioUpload = require("multer")({
+  storage: require("multer").memoryStorage(),
+  limits: { fileSize: 8 * 1024 * 1024, files: 1, fields: 10, fieldSize: 64 * 1024 },
+});
+router.post("/session-audio", sessionAudioUpload.single("audio"), async (req, res) => {
+  const uid = userOf(req, res);
+  if (!uid) return;
+  const body = req.body || {};
+  let events = [];
+  try { events = JSON.parse(String(body.events || "[]")); } catch (_) { events = []; }
+  try {
+    const out = await require("../live/sessionAudio").savePiece(uid, {
+      tapeId: body.tape_id,
+      piece: body.piece,
+      offsetMs: body.offset_ms,
+      startedAt: body.started_at,
+      rate: body.rate,
+      pcm: req.file ? req.file.buffer : null,
+      events,
+      conversationId: body.conversation_id,
+    });
+    if (!out) return res.status(204).end();
+    res.json({ ok: true, id: out.id });
+  } catch (e) {
+    res.status(400).json({ error: String(e.message || e).slice(0, 120) });
+  }
+});
+
+/**
  * THE PHONE'S MODEL (2026-10-02, src/ai/proxy.js): Gemini's request shape
  * in, Gemini's response shape out, OpenAI behind it. `stream: true` in
  * the body makes it server-sent events, one chunk per `data:` line.

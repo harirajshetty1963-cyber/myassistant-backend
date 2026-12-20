@@ -42,6 +42,10 @@ function migrate() {
       -- finished session", and the tail of the previous session read as an
       -- unfinished instruction.
       ALTER TABLE conversation_turns ADD COLUMN IF NOT EXISTS session_id TEXT NOT NULL DEFAULT '';
+      -- WHY A REPLY WAS CUT (2026-12-20): voice, button, closed, dropped,
+      -- server... so the admin panel tells a real interruption from a false
+      -- one. Empty when the reply was heard whole.
+      ALTER TABLE conversation_turns ADD COLUMN IF NOT EXISTS cut_cause  TEXT NOT NULL DEFAULT '';
       CREATE INDEX IF NOT EXISTS idx_convturns_turn ON conversation_turns(turn_id);
       CREATE INDEX IF NOT EXISTS idx_convturns_time ON conversation_turns(created_at DESC);
     `).catch((e) => {
@@ -76,8 +80,8 @@ function append(userId, role, text, meta = {}) {
     await migrate();
     await run(
       `INSERT INTO conversation_turns
-         (user_id, role, text, created_at, latency_ms, source, tools, app_build, turn_id, session_id)
-       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)`,
+         (user_id, role, text, created_at, latency_ms, source, tools, app_build, turn_id, session_id, cut_cause)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)`,
       [
         uid,
         role === "assistant" ? "assistant" : "user",
@@ -89,6 +93,7 @@ function append(userId, role, text, meta = {}) {
         Math.max(0, Number(meta.appBuild) || 0),
         String(meta.turnId || "").slice(0, 40),
         String(meta.sessionId || "").slice(0, 80),
+        String(meta.cutCause || "").slice(0, 200),
       ]
     );
     await run(
@@ -171,7 +176,7 @@ async function adminConversations({ q, userId, source, minLatency, limit = 50, o
   // never presented as the question.
   return query(
     `SELECT t.id, t.user_id, u.name AS user_name, t.text AS answer,
-            t.latency_ms, t.source, t.tools, t.app_build, t.created_at,
+            t.latency_ms, t.source, t.tools, t.app_build, t.created_at, t.cut_cause,
             (SELECT r.id FROM live_recordings r
               WHERE t.turn_id <> '' AND r.user_id = t.user_id AND r.state = 'ready'
                 AND r.session_id = 'turn:' || t.turn_id LIMIT 1) AS audio_id,

@@ -64,6 +64,11 @@ function heardPart(reply, heard) {
   return `${got} ${CUT_NOTE}`;
 }
 
+/** Why the app cut the reply (voice, button, closed...), as one short line. */
+function cutCauseOf(v) {
+  return String(v == null ? "" : v).replace(/[\r\n\t]+/g, " ").trim().slice(0, 200) || "unknown";
+}
+
 async function recordTurn(uid, body) {
   const s = sessions.get(uid, body.sessionId);
   if (!s) return { status: 404, json: { error: "unknown session" } };
@@ -160,7 +165,7 @@ async function recordTurn(uid, body) {
     } catch (_) {}
   }
   if (reply.trim()) {
-    recent.append(uid, "assistant", kept, { ...meta, latencyMs, tools });
+    recent.append(uid, "assistant", kept, { ...meta, latencyMs, tools, cutCause: cut ? cutCauseOf(body.cutCause) : "" });
     // CLOSE THE LEDGER: every action this turn took carries the answer.
     try { actions.attachReply(uid, t.id, kept); } catch (_) {}
     sessionState.recordReply(s.state, kept);
@@ -185,7 +190,7 @@ async function recordTurn(uid, body) {
     const part = (k, v) => (v === null ? "" : ` ${k}=${v}ms`);
     console.log(`ai: turn ${mode} ${engine} build=${s.device.build || 0}` +
       part("reply", latencyMs || null) + part("firstAudio", firstAudioMs) + part("play", playMs) +
-      part("tools", toolMs) + ` toolCalls=${tools.length}` + (cut ? " cutOff=yes" : "") +
+      part("tools", toolMs) + ` toolCalls=${tools.length}` + (cut ? ` cutOff=${JSON.stringify(cutCauseOf(body.cutCause))}` : "") +
       // How much of what THEY said reached us (2026-10-08): voice turns on
       // prod had never recorded a user line, and this shows where it is lost.
       ` heard=${user.trim().length}${spoken ? "" : " notOwner"}` +

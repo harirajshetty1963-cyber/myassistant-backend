@@ -588,11 +588,22 @@ router.get("/api/users/:id/diagnostics", async (req, res) => {
   });
 });
 
-/** Ask the phone for a self-check: it runs on the next app open or return to the app. */
+/**
+ * Ask the phone for a self-check. A silent push (kind=selfcheck) makes a
+ * running app do it within seconds (2026-12-20: a request made while the
+ * app was open waited until it was closed and reopened); otherwise it runs
+ * on the next app open, return to the app, or the app's 2-minute check.
+ */
 router.post("/api/users/:id/diagnostics/request", async (req, res) => {
   const id = parseInt(req.params.id, 10);
   if (!Number.isFinite(id)) return res.status(400).json({ error: "bad user id" });
-  res.json(await require("./diagnostics").request(id));
+  const out = await require("./diagnostics").request(id);
+  const rows = await sq("SELECT fcm_token FROM users WHERE id=$1", [id]).catch(() => []);
+  const token = rows[0]?.fcm_token;
+  const pushed = token
+    ? await push.send(token, "", "", { kind: "selfcheck" }, { ignorePrefs: true }).catch((e) => ({ ok: false, error: e.message }))
+    : { ok: false, error: "no device token" };
+  res.json({ ...out, pushed: Boolean(pushed.ok), pushError: pushed.ok ? undefined : pushed.error });
 });
 
 router.post("/api/users/:id/push", async (req, res) => {
@@ -782,6 +793,13 @@ router.get("/api/recordings/:id/audio", async (req, res) => {
 });
 
 /** Deletes one recording once it has been listened to — bytes included. */
+/** A whole-conversation recording's words, with each cut-off's cause. */
+router.get("/api/recordings/:id/transcript", async (req, res) => {
+  const row = await require("../live/recorder").get(req.params.id).catch(() => null);
+  if (!row) return res.status(404).json({ error: "no such recording" });
+  res.json({ turns: await require("../live/sessionAudio").transcript(row) });
+});
+
 router.delete("/api/recordings/:id", async (req, res) => {
   const gone = await require("../live/recorder").destroy(req.params.id)
     .catch(() => false);
