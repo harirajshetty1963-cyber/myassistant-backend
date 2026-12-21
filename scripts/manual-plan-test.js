@@ -62,6 +62,31 @@ async function t(name, fn) {
     settings.delete("mode");
   });
 
+  await t("unlimited: the spend circuit-breaker never refuses them, even far over every cap", async () => {
+    const db = require("../src/db");
+    const saved = db.one;
+    db.one = async (sql) => (/user_id = \$1/.test(sql) ? { usd: 999, sessions: 99999, verified: true } : { usd: 9999, sessions: 99999 });
+    const budget = require("../src/ops/budget");
+    budget._reset();
+    try {
+      assert.strictEqual(await budget.uncapped(7), true);
+      await budget.check({ path: "/chat/completions", userId: 7 });
+      await budget.check({ path: "/realtime/client_secrets", userId: 7 });
+      await budget.check({ path: "/audio/speech", userId: 7 });
+      assert.strictEqual(await budget.uncapped(8), false);
+      await assert.rejects(budget.check({ path: "/chat/completions", userId: 11 }), (e) => e.code === "budget_exceeded");
+    } finally { db.one = saved; budget._reset(); }
+  });
+
+  await t("unlimited on a plan row without live voice: still premium voice, still allowed live", async () => {
+    await service.setManual(12, { plan: "free", unlimited: true });
+    assert.strictEqual(await config.premiumVoiceFor(12), true);
+    settings.set("mode", "enforce");
+    assert.strictEqual((await service.allowed(12, "live")).ok, true);
+    assert.strictEqual((await service.allowed(12, "turn")).ok, true);
+    settings.delete("mode");
+  });
+
   await t("a manual Free plan has no premium voice", async () => {
     await service.setManual(8, { plan: "free" });
     assert.strictEqual(await config.premiumVoiceFor(8), false);

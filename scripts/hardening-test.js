@@ -103,6 +103,31 @@ function spendDb({ global = 0, user = 0, sessions = 0, globalSessions = 0, fail 
     } finally { restore(); }
   });
 
+  await atest("an UNLIMITED person (SPEND_UNCAPPED_USERS) is never refused: user, session or global cap", async () => {
+    budget._reset();
+    const restore = stubDb(spendDb({ global: 500, user: 400, sessions: 9999, globalSessions: 99999 }));
+    try {
+      await withEnv({ SPEND_UNCAPPED_USERS: "41, 42", SPEND_DAILY_USD_USER: 3, SPEND_DAILY_USD_GLOBAL: 40 }, async () => {
+        await budget.check({ path: "/chat/completions", userId: 42 });
+        await budget.check({ path: "/realtime/client_secrets", userId: 42 });
+        await budget.check({ path: "/audio/speech", userId: 41 });
+        // Everyone else is still held to the caps.
+        await assert.rejects(budget.check({ path: "/chat/completions", userId: 43 }), (e) => e.code === "budget_exceeded");
+      });
+    } finally { restore(); }
+  });
+
+  await atest("wallet ENFORCED: no per-user daily cap for anyone; only the global fuse remains", async () => {
+    budget._reset();
+    const restore = stubDb(spendDb({ global: 5, user: 50, sessions: 9999 }));
+    try {
+      await withEnv({ CREDITS: "enforce", SPEND_DAILY_USD_USER: 3, SPEND_DAILY_USD_GLOBAL: 40 }, async () => {
+        await budget.check({ path: "/chat/completions", userId: 9 });
+        await budget.check({ path: "/realtime/client_secrets", userId: 9 });
+      });
+    } finally { restore(); }
+  });
+
   await atest("realtime voice sessions have their own daily count", async () => {
     budget._reset();
     const restore = stubDb(spendDb({ sessions: 150 }));

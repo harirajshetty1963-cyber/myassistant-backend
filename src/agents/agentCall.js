@@ -1042,8 +1042,11 @@ async function start({ userId, userName, toNumber, contactName, task, lang, self
   }
   const quotaKey = system ? `sys:${userId}` : userId;
   const limit = system ? cfg().systemDailyLimit : cfg().dailyLimit;
-  if (userId && !(await reserveDaily(quotaKey, limit, userId))) throw { code: "quota" };
-  if (!(await reserveGlobal(cfg().globalDailyLimit))) {
+  // A person on an unlimited plan (ops/budget.js uncapped) is still counted
+  // but never refused (owner, 2026-12-21).
+  const noCap = !system && (await require("../ops/budget").uncapped(userId));
+  if (userId && !(await reserveDaily(quotaKey, limit, userId)) && !noCap) throw { code: "quota" };
+  if (!(await reserveGlobal(cfg().globalDailyLimit)) && !noCap) {
     if (userId) refundDaily(quotaKey);
     console.warn(`agent call: the service-wide daily limit (${cfg().globalDailyLimit}) is reached`);
     require("../feedback/store").alert("AI phone calls have reached today's service-wide limit",

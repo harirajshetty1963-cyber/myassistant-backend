@@ -246,6 +246,8 @@ async function allowed(userId, action) {
   const m = await mode();
   if (m !== "enforce" || !userId) return { ok: true };
   const b = await balance(userId);
+  // An unlimited manual plan is never refused anything (owner, 2026-12-21).
+  if (b.manual && b.manual.unlimited) return { ok: true };
   const p = await table("prices");
   if (action === "live") {
     if (!b.plan.liveVoice) {

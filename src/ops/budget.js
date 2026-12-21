@@ -40,6 +40,16 @@
  *
  *  The admin inbox (feedback/store.alert) hears about the global budget at
  *  50 %, 80 % and 100 %, once per level per day.
+ *
+ *  UNCAPPED PEOPLE (owner, 2026-12-21): a person the owner set to an
+ *  UNLIMITED plan in the admin panel (billing/service.js manual plans), or
+ *  listed in SPEND_UNCAPPED_USERS (comma-separated user ids), is never
+ *  refused here: no per-user cap, no session count, no global cap. Their
+ *  spend is still metered and still counts toward the global sum. And while
+ *  the wallet is enforced (CREDITS=enforce or the admin switch), the
+ *  per-user caps apply to NO ONE: the wallet is the per-person limit. Until
+ *  this date the unlimited client hit the $3 per-user cap every evening and
+ *  the phone, reading the 402, told them to recharge their wallet.
  * ─────────────────────────────────────────────────────────────────────────
  */
 const CACHE_MS = 30_000;
@@ -156,6 +166,33 @@ function maybeAlert(spent, cap, now) {
   }
 }
 
+/** Ids in SPEND_UNCAPPED_USERS. */
+function listedUncapped() {
+  return new Set(String(process.env.SPEND_UNCAPPED_USERS || "").split(/[\s,]+/)
+    .map(Number).filter((n) => Number.isInteger(n) && n > 0));
+}
+
+/** Is the wallet enforced (billing/service.js mode)? Unknown = no. */
+async function walletEnforced() {
+  try {
+    return (await require("../billing/service").mode()) === "enforce";
+  } catch (_) {
+    return false;
+  }
+}
+
+/** Is this person exempt from every cap here? Never throws; unknown = no. */
+async function uncapped(uid) {
+  if (!uid) return false;
+  if (listedUncapped().has(Number(uid))) return true;
+  try {
+    const manual = await require("../billing/service").manualFor(uid);
+    return Boolean(manual && manual.unlimited);
+  } catch (_) {
+    return false;
+  }
+}
+
 /**
  * Throws BudgetError when a call must not be made.
  * @param {{path?: string, userId?: number|null, now?: number}} opts
@@ -165,6 +202,7 @@ async function check({ path = "", userId, now = Date.now() } = {}) {
   if (!lim.global && !lim.user && !lim.sessions && !lim.sessionsGlobal) return;
   const realtime = String(path).startsWith("/realtime");
   const uid = userId === undefined ? require("./spend").currentUser() : userId;
+  if (await uncapped(uid)) return;
   try {
     if (lim.global || (realtime && lim.sessionsGlobal)) {
       const g = await globalTotals(now);
@@ -174,7 +212,11 @@ async function check({ path = "", userId, now = Date.now() } = {}) {
       }
       if (realtime && lim.sessionsGlobal && g.sessions >= lim.sessionsGlobal) throw new BudgetError("realtime");
     }
-    if (uid && (lim.user || lim.sessions)) {
+    // THE WALLET IS THE ONLY PER-PERSON LIMIT (owner, 2026-12-21): while the
+    // wallet is enforced, what they recharged is what they can use, and no
+    // daily per-user cap applies to anyone. With the wallet off, nothing
+    // else would bound one account, so the caps stay as the safety net.
+    if (uid && (lim.user || lim.sessions) && !(await walletEnforced())) {
       const u = await userSpend(uid, now);
       const cap = !u.verified && lim.unverified ? Math.min(lim.unverified, lim.user || Infinity) : lim.user;
       if (cap && u.usd >= cap) throw new BudgetError("user");
@@ -191,4 +233,4 @@ async function check({ path = "", userId, now = Date.now() } = {}) {
   }
 }
 
-module.exports = { check, BudgetError, limits, globalSpend, _reset() { cache.clear(); alerted.clear(); } };
+module.exports = { check, BudgetError, limits, globalSpend, uncapped, _reset() { cache.clear(); alerted.clear(); } };

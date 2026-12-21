@@ -147,6 +147,9 @@ async function premiumVoiceFor(userId) {
     // A plan the owner set by hand (admin panel) counts with the wallet
     // switch in any position (owner, 2026-12-17).
     const manual = await billing.manualFor(userId);
+    // Unlimited means premium voice always, whatever the plan row says
+    // (owner, 2026-12-21).
+    if (manual && manual.unlimited) return true;
     if (manual) return Boolean((await billing.balance(userId)).plan.liveVoice);
     if ((await billing.mode()) === "off") return false;
     const b = await billing.balance(userId);
