@@ -156,6 +156,12 @@ function stable(cfg) {
       return;
     }
     const want = JSON.parse(fs.readFileSync(SNAPSHOT, "utf8"));
+    // In CI there may be no way to refresh it locally (no database): the
+    // config it got goes into the log, gzipped, to review and commit.
+    try { assert.deepStrictEqual(configs, want); } catch (e) {
+      const gz = require("zlib").gzipSync(JSON.stringify(configs, null, 2) + "\n").toString("base64");
+      console.log("SNAPSHOT-GZ-BEGIN\n" + gz.match(/.{1,4000}/g).join("\n") + "\nSNAPSHOT-GZ-END");
+    }
     assert.deepStrictEqual(configs, want,
       "the phone would receive a different config. If intended: UPDATE_SNAPSHOT=1 npm run test:production");
   });
