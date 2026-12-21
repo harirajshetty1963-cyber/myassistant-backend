@@ -2,7 +2,7 @@
 # Caddy gets and renews the TLS certificates. deploy/docker-vps/README.md
 # says how to apply a change (it is not part of the code deploy).
 
-backend.envisionsit.in {
+api.myassistantapp.tech {
 	header {
 		Strict-Transport-Security "max-age=31536000; includeSubDomains"
 		-Server
@@ -34,6 +34,6 @@ backend.envisionsit.in {
 		reverse_proxy backend:3000
 	}
 	handle {
-		redir https://backend.envisionsit.in{uri} 308
+		redir https://api.myassistantapp.tech{uri} 308
 	}
 }

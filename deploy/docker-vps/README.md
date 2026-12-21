@@ -4,8 +4,8 @@
 deploy both point here. (The old shared host, `myassistant.wishme.today`,
 is retired and no longer deployed to.)
 
-- Host: `200.97.184.110` (Hostinger KVM 1, Mumbai, Ubuntu; since 2026-12-10). The old `189.72.146.77` only forwards `backend.envisionsit.in` here for older app builds.
-- Domains: `api.myassistantapp.tech` (app builds 269+), `backend.envisionsit.in` (older builds), `myassistantapp.tech` (website). Caddy gets the HTTPS certificates.
+- Host: `200.97.184.110` (Hostinger KVM 1, Mumbai, Ubuntu; since 2026-12-10). The old server (`189.72.146.77`) and its `backend.envisionsit.in` address are retired (2026-12-21).
+- Domains: `api.myassistantapp.tech` (the app), `myassistantapp.tech` (website). Caddy gets the HTTPS certificates.
 - Everything lives in `/opt/myassistant/`
 
 These files are copies of the ones on the server, kept so the setup is
@@ -126,7 +126,7 @@ copy is still to be added at the marked line in `backup.sh`.
 `monitoring/` holds Prometheus (metrics, 15 days), Loki + Alloy (container
 logs, 7 days), Grafana (dashboards: Overview, Host & containers, Logs),
 node-exporter, cAdvisor and postgres-exporter — about 1.3 GB RAM in total.
-Grafana: `https://backend.envisionsit.in/grafana/` (user `admin`). Alert
+Grafana: `https://api.myassistantapp.tech/grafana/` (user `admin`). Alert
 rules (`prometheus/alerts.yml`) show in Grafana; nothing is sent anywhere.
 
 ```sh

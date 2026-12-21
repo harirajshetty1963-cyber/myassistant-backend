@@ -43,13 +43,13 @@ switches on as soon as you complete its step.
   build (§5).
 - **Volumes:** expected orders or rides per day at launch, and the cities
   (Bengaluru, Mangaluru…).
-- **Policies:** `https://backend.envisionsit.in/legal/privacy` and
+- **Policies:** `https://api.myassistantapp.tech/legal/privacy` and
   `/legal/terms`, plus how a user unlinks and deletes data (You → Account →
   Delete).
 - **Redirect URLs** (register these exactly):
-  - `https://backend.envisionsit.in/link/uber/callback`
-  - `https://backend.envisionsit.in/link/swiggy/callback`
-  - `https://backend.envisionsit.in/link/ola/callback` (when Ola enables it)
+  - `https://api.myassistantapp.tech/link/uber/callback`
+  - `https://api.myassistantapp.tech/link/swiggy/callback`
+  - `https://api.myassistantapp.tech/link/ola/callback` (when Ola enables it)
 
 **"Link your account" is built** (You → Linked Accounts in the app;
 `src/accounts/` on the server). A user taps Link, signs in on the company's

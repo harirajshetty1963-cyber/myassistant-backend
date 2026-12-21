@@ -12,7 +12,7 @@ const tzlookup = require("@photostructure/tz-lookup");
 const store = require("./store");
 
 const NOMINATIM = process.env.NOMINATIM_URL || "https://nominatim.openstreetmap.org/search";
-const USER_AGENT = process.env.NOMINATIM_USER_AGENT || "MyAssistant-Jyotish/1.0 (+https://backend.envisionsit.in)";
+const USER_AGENT = process.env.NOMINATIM_USER_AGENT || "MyAssistant-Jyotish/1.0 (+https://api.myassistantapp.tech)";
 const MIN_GAP_MS = 1100;
 
 let fetchImpl = (...a) => fetch(...a);

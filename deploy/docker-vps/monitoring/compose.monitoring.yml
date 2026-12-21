@@ -6,7 +6,7 @@
 #   docker compose -f compose.yml -f monitoring/compose.monitoring.yml up -d
 #
 # Nothing here publishes a port. Grafana is reached through Caddy at
-# https://backend.envisionsit.in/grafana/ (login: admin / GRAFANA_ADMIN_PASSWORD
+# https://api.myassistantapp.tech/grafana/ (login: admin / GRAFANA_ADMIN_PASSWORD
 # from monitoring/monitoring.env). Prometheus, Loki and the exporters are
 # internal only.
 #
@@ -38,7 +38,7 @@ services:
     image: grafana/grafana:12.0.2
     env_file: monitoring/monitoring.env
     environment:
-      GF_SERVER_ROOT_URL: https://backend.envisionsit.in/grafana/
+      GF_SERVER_ROOT_URL: https://api.myassistantapp.tech/grafana/
       GF_SERVER_SERVE_FROM_SUB_PATH: "true"
       GF_AUTH_ANONYMOUS_ENABLED: "false"
       GF_USERS_ALLOW_SIGN_UP: "false"

@@ -48,7 +48,7 @@ app card `lib/features/home/ride_strip.dart`. Tests: `npm run test:rides`.
 
 Riders link their accounts in the app (You → Linked Accounts). The OAuth
 flow is in `src/accounts/`, tokens are encrypted in `ride_accounts`, and
-the redirect URI is `https://backend.envisionsit.in/link/uber/callback`.
+the redirect URI is `https://api.myassistantapp.tech/link/uber/callback`.
 
 ## What to send each provider
 
@@ -56,7 +56,7 @@ the redirect URI is `https://backend.envisionsit.in/link/uber/callback`.
 
 1. **Create an app** at developer.uber.com (Rides API product). You get a
    **Client ID** and **Client Secret**.
-2. **Redirect URI** to register: `https://backend.envisionsit.in/link/uber/callback`
+2. **Redirect URI** to register: `https://api.myassistantapp.tech/link/uber/callback`
 3. **Scopes to request:** `profile`, `request` (privileged), `request_receipt`
    (privileged), `places` (optional).
 4. **Privileged access request.** Uber's partnerships team reviews it, so

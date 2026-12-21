@@ -28,7 +28,7 @@ came from. Read this page first, then the document for your task.
 8. Approve hosting spend for Stage 2 of [SCALING_PLAN.md](SCALING_PLAN.md).
 9. Recharges (2026-12-14): create a Razorpay account (KYC); put `RAZORPAY_KEY_ID`, `RAZORPAY_KEY_SECRET` and `RAZORPAY_WEBHOOK_SECRET` in the server's `.env`; add the webhook in the Razorpay dashboard (address and events in `deploy/docker-vps/production.flags`); then switch the admin panel's Wallet page to observe. Razorpay's review will look at `/legal/pricing`, `/legal/refunds` and `/contact` (all live).
 10. Keep OpenAI topped up with auto-recharge: when it runs out, the app's offline helper answers simple requests on the phone and asks for anything more to wait.
-11. DNS: `backend.envisionsit.in` still points at the old server (189.72.146.77), which stopped answering on 2026-12-14. Builds before 269 use that address. Point it at 200.97.184.110 (the new server already answers for it).
+11. ~~DNS for `backend.envisionsit.in`~~ *(2026-12-21: retired; everything uses `api.myassistantapp.tech`)*.
 
 **Engineering, in order:**
 1. ~~Phone verification without voice calls~~ *(done 2026-12-03: codes by WhatsApp; needs the owner's WhatsApp setup, see OWNER_ACTIONS.md)*. SMS backup through MSG91 built 2026-12-04 (needs DLT registration, see OWNER_ACTIONS.md).

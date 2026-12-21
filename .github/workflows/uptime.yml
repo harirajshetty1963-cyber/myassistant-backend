@@ -17,12 +17,12 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 3
     steps:
-      # The new server's own address (what app build 269+ uses) and the old
-      # address (older builds; forwarded by the old server, 2026-12-10).
+      # The production address. The old backend.envisionsit.in is retired
+      # (2026-12-21) and no longer checked.
       - name: /health/ready answers on every address the apps use
         run: |
           bad=0
-          for url in https://api.myassistantapp.tech https://backend.envisionsit.in; do
+          for url in https://api.myassistantapp.tech; do
             ok=0
             for i in 1 2 3; do
               if curl -fsS -m 15 -o body.json -w "$url HTTP %{http_code} in %{time_total}s\n" "$url/health/ready"; then

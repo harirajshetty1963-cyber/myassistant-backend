@@ -14,7 +14,7 @@ router.use(require("../middleware/adminKey").requirePublishKey);
 //     -F apk=@build/app/outputs/flutter-apk/app-release.apk \
 //     -F versionCode=2 -F versionName=1.0.1 \
 //     -F changelog="Fixed fingerprint unlock" -F changelog="Faster chat" \
-//     https://backend.envisionsit.in/admin/apk
+//     https://api.myassistantapp.tech/admin/apk
 const multer = require("multer");
 const os = require("os");
 const appUpdate = require("./appUpdate");

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# NIGHTLY POSTGRES BACKUP on the production VPS (backend.envisionsit.in).
+# NIGHTLY POSTGRES BACKUP on the production VPS (api.myassistantapp.tech).
 #
 # Lives at /opt/myassistant/backup.sh and runs from root's crontab:
 #   0 21 * * * /opt/myassistant/backup.sh >> /opt/myassistant/backups/nightly.log 2>&1
