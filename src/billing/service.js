@@ -48,10 +48,11 @@ const DEFAULTS = {
     call_minute: 330,        // an AI phone call placed for the user
   },
   plans: [
-    // 50 a day (owner, 2026-12-02): at 100 a free account could cost about
-    // Rs 85 a month. New accounts also get welcome credits (growth.js).
-    { id: "free", name: "Free", pricePaise: 0, credits: 0, freeDaily: 50, liveVoice: false,
-      blurb: "50 credits a day. Standard voice." },
+    // NO DAILY POT (owner, 2026-12-21): a free account starts with 50
+    // credits (growth.js welcome, billing/start50.js) that go down as they
+    // are used. Was 50 a day.
+    { id: "free", name: "Free", pricePaise: 0, credits: 0, freeDaily: 0, liveVoice: false,
+      blurb: "50 credits to start. Standard voice." },
     { id: "plus", name: "Plus", pricePaise: 19900, credits: 1500, freeDaily: 100, liveVoice: true,
       blurb: "1,500 credits a month, live voice." },
     { id: "pro", name: "Pro", pricePaise: 49900, credits: 5000, freeDaily: 100, liveVoice: true,
@@ -322,8 +323,10 @@ async function summary(userId) {
       unlimited: Boolean(b.manual && b.manual.unlimited), manual: Boolean(b.manual) },
     credits: { free: b.free, freeDaily: b.plan.freeDaily, monthly: b.monthly, pack: b.pack, total: b.total },
     prices,
-    plans: plans.map((p) => ({ id: p.id, name: p.name, pricePaise: p.pricePaise, credits: p.credits,
-      freeDaily: p.freeDaily, liveVoice: Boolean(p.liveVoice), blurb: p.blurb || "" })),
+    // THREE TIERS ONLY (owner, 2026-12-21): no monthly plans are offered;
+    // a recharge (a pack) is the one way to buy. Plans stay defined on the
+    // server for accounts that already have one, and for manual plans.
+    plans: [],
     packs,
     activity: rows.map((r) => ({ id: Number(r.id), at: Number(r.at), kind: r.kind, credits: Number(r.credits), what: r.what })),
     // Payments in rupees (2026-12-14): what was paid, when, and how it went.

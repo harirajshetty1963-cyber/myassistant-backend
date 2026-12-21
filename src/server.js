@@ -651,6 +651,11 @@ require("./db")
       )
       .catch((e) => console.error("  knowledge seed failed:", e.message));
 
+    // EVERYONE STARTS AT 50 CREDITS (owner, 2026-12-21): once per
+    // database, claimed in billing_settings (billing/start50.js).
+    require("./billing/start50").run()
+      .catch((e) => console.error("  start credits failed:", e.message));
+
     // PROACTIVE — commitment nudges and pre-meeting briefs.
     // Background only; a failure here never affects a request.
     try {

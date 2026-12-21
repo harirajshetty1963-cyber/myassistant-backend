@@ -314,7 +314,7 @@ async function totals() {
 }
 
 module.exports = {
-  migrate, indiaDay, get, spend, addPack, setPlan, ledger,
+  migrate, ensure, indiaDay, get, spend, addPack, setPlan, ledger,
   createOrder, attachOrder, failOrder, claimPaid, orderByProvider,
   claimPlayOrder, orderByToken, unclaimOrder,
   expireOrder, orderByPayment, reverseOrder, ordersOf, orderOf,

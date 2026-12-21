@@ -23,17 +23,20 @@ const { query, one, run } = require("../db");
 const store = require("./store");
 
 const DEFAULTS = {
-  welcome: 500, // credits, once
+  welcome: 50, // credits, once (owner, 2026-12-21: everyone starts at 50)
   referrer: 500, // to the person whose code was used
   friend: 500, // to the new person who used it
   maxReferrals: 20,
   redeemDays: 30, // how long after signing up a code can be entered
-  trialDays: 14,
+  // THREE TIERS ONLY (owner, 2026-12-21): Free, Paid (recharged) and
+  // Unlimited VIP. No trial plan and no daily gifts unless the owner turns
+  // them back on in billing_settings "growth".
+  trialDays: 0,
   trialCredits: 3000,
-  lowAt: 60, // "running low" below this many credits
-  streakStep: 5, // a day's return gift: this many credits times the days in a row...
+  lowAt: 15, // "running low" below this many credits (a new account starts at 50)
+  streakStep: 0, // a day's return gift (0 = off): this many credits times the days in a row...
   streakMax: 25, // ...up to this
-  streakWeek: 100, // and this on every 7th day in a row
+  streakWeek: 0, // and this on every 7th day in a row
 };
 const TRIAL_PERSONAS = new Set(["doctor", "advocate", "business", "professional"]);
 
@@ -108,7 +111,9 @@ async function welcome(userId) {
   const c = await config();
   if (!c.welcome) return false;
   const u = await userRow(userId);
-  if (!u || !u.phone_verified_at) return false;
+  // Every fresh account gets it (owner, 2026-12-21), verified number or
+  // not: 50 credits is too little to be worth farming accounts for.
+  if (!u) return false;
   return store.addPack(userId, c.welcome, { what: "Welcome credits", ref: `welcome-${Number(userId)}` });
 }
 

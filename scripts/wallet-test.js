@@ -43,8 +43,8 @@ function env(set) { for (const k of ENV) delete process.env[k]; Object.assign(pr
     assert.deepStrictEqual([p.plus.pricePaise, p.plus.credits], [19900, 1500]);
     assert.deepStrictEqual([p.pro.pricePaise, p.pro.credits], [49900, 5000]);
     assert.deepStrictEqual([p.professional.pricePaise, p.professional.credits], [149900, 15000]);
-    assert.deepStrictEqual([p.free.freeDaily, p.free.liveVoice], [50, false]);
-    assert.ok(50 * 30 * 2.85 < 4500, "a free account costs under Rs 45 a month");
+    // No daily pot (owner, 2026-12-21): a free account starts at 50 credits.
+    assert.deepStrictEqual([p.free.freeDaily, p.free.liveVoice], [0, false]);
     assert.deepStrictEqual(service.DEFAULTS.packs.map((x) => [x.credits, x.pricePaise]),
       [[1000, 9900], [5000, 44900], [10000, 79900]]);
     // Every plan and pack keeps a margin at 2.85 paise of cost a credit, after GST and a 15% store fee.
@@ -379,7 +379,7 @@ function env(set) { for (const k of ENV) delete process.env[k]; Object.assign(pr
     const s = await service.summary(asha);
     assert.deepStrictEqual([s.enabled, s.enforced, s.canBuy, s.plan.id], [true, false, true, "plus"]);
     assert.strictEqual(s.credits.total, s.credits.free + s.credits.monthly + s.credits.pack);
-    assert.strictEqual(s.plans.length, 4);
+    assert.strictEqual(s.plans.length, 0, "no monthly plans are offered (three tiers, 2026-12-21)");
     assert.strictEqual(s.packs.length, 3);
     assert.ok(s.activity.some((a) => a.kind === "purchase" && a.credits === 5000));
     assert.ok(s.activity.every((a) => !("ref" in a)), "our order references stay on the server");
@@ -393,21 +393,21 @@ function env(set) { for (const k of ENV) delete process.env[k]; Object.assign(pr
   env({ CREDITS: "observe" });
 
   await store.setSetting("growth", { streakStep: 0 }); // the daily gift has its own test below
-  await test("a new verified account: 50 free a day and 500 welcome credits, once", async () => {
+  await test("a new account: 50 welcome credits, once, and no daily pot", async () => {
     const u = await mk("new");
     const s = await service.summary(u);
-    assert.deepStrictEqual([s.credits.free, s.credits.pack, s.credits.total], [50, 500, 550]);
-    assert.deepStrictEqual([s.welcomed, s.welcome, s.paisePerCredit], [true, 500, 9.9], "500 credits are worth about Rs 50");
+    assert.deepStrictEqual([s.credits.free, s.credits.pack, s.credits.total], [0, 50, 50]);
+    assert.deepStrictEqual([s.welcomed, s.welcome, s.paisePerCredit], [true, 50, 9.9]);
     const again = await service.summary(u);
-    assert.deepStrictEqual([again.credits.pack, again.welcomed], [500, false], "not given twice");
-    assert.strictEqual(s.low, false);
-    assert.ok(s.activity.some((a) => a.what === "Welcome credits" && a.credits === 500));
+    assert.deepStrictEqual([again.credits.pack, again.welcomed], [50, false], "not given twice");
+    assert.strictEqual(s.low, false, "50 is not running low");
+    assert.ok(s.activity.some((a) => a.what === "Welcome credits" && a.credits === 50));
   });
 
-  await test("no verified number, no welcome credits (accounts cannot be farmed)", async () => {
+  await test("no verified number: the 50 welcome credits still, but no invite code", async () => {
     const u = Number((await db.one("INSERT INTO users (email, name, created_at) VALUES ($1,'n',$2) RETURNING id", [`w-${tag}-nonum@example.test`, Date.now()])).id);
     const s = await service.summary(u);
-    assert.strictEqual(s.credits.pack, 0);
+    assert.strictEqual(s.credits.pack, 50);
     assert.strictEqual(s.invite.needsNumber, true);
     assert.strictEqual(s.invite.canRedeem, false);
     const friend = await mk("host0");
@@ -423,9 +423,9 @@ function env(set) { for (const k of ENV) delete process.env[k]; Object.assign(pr
     await assert.rejects(growth.redeem(guest, "NOPE123"), /not valid/);
     const r = await growth.redeem(guest, code.toLowerCase());
     assert.deepStrictEqual([r.friendCredits, r.referrerPaid], [500, true]);
-    assert.strictEqual((await service.summary(guest)).credits.pack, 1000, "welcome + invite");
+    assert.strictEqual((await service.summary(guest)).credits.pack, 550, "welcome + invite");
     const hs = await service.summary(host);
-    assert.deepStrictEqual([hs.credits.pack, hs.invite.joined, hs.invite.earned], [1000, 1, 500]);
+    assert.deepStrictEqual([hs.credits.pack, hs.invite.joined, hs.invite.earned], [550, 1, 500]);
     await assert.rejects(growth.redeem(guest, code), /already been used/);
     await assert.rejects(growth.redeem(host, await growth.codeFor(guest)), /not valid/, "no invite in return");
   });
@@ -438,18 +438,23 @@ function env(set) { for (const k of ENV) delete process.env[k]; Object.assign(pr
     const a = await mk("f1"); const b = await mk("f2");
     assert.strictEqual((await growth.redeem(a, await growth.codeFor(host))).referrerPaid, true);
     assert.strictEqual((await growth.redeem(b, await growth.codeFor(host))).referrerPaid, false);
-    assert.strictEqual((await service.balance(b)).pack, 500, "the friend still gets theirs");
+    assert.strictEqual((await service.balance(b)).pack, 550, "the friend still gets theirs (and the welcome 50)");
     await store.setSetting("growth", { streakStep: 0 });
   });
 
-  await test("running low is flagged below 60 credits", async () => {
+  await test("running low is flagged below 15 credits", async () => {
     await store.setSetting("growth", { welcome: 0, streakStep: 0 });
     const u = await mk("low");
-    assert.strictEqual((await service.summary(u)).low, true, "50 free only");
+    await store.addPack(u, 14, { what: "t" });
+    assert.strictEqual((await service.summary(u)).low, true, "14 left");
+    await store.addPack(u, 1, { what: "t" });
+    assert.strictEqual((await service.summary(u)).low, false, "15 left");
     await store.setSetting("growth", { streakStep: 0 });
   });
 
   await test("the Professional trial: 14 days, once, for a practice on the Free plan", async () => {
+    // Off by default since 2026-12-21; the machinery still works when turned on.
+    await store.setSetting("growth", { streakStep: 0, trialDays: 14 });
     const doc = await mk("doc"); const person = await mk("person");
     await db.run("UPDATE users SET persona = 'doctor' WHERE id = $1", [doc]);
     await db.run("UPDATE users SET persona = 'personal' WHERE id = $1", [person]);
@@ -468,6 +473,8 @@ function env(set) { for (const k of ENV) delete process.env[k]; Object.assign(pr
 
   await test("coming back: a gift that grows with the days in a row, once a day, 100 more on day 7", async () => {
     await db.run("DELETE FROM billing_settings"); await store.settings(true);
+    // Off by default since 2026-12-21; the machinery still works when turned on.
+    await store.setSetting("growth", { streakStep: 5, streakWeek: 100 });
     const u = await mk("streak");
     const day = (n) => Date.parse("2026-12-01T06:00:00Z") + n * 86_400_000;
     const d1 = await growth.daily(u, day(0));
@@ -566,6 +573,40 @@ function env(set) { for (const k of ENV) delete process.env[k]; Object.assign(pr
     });
     delete process.env.GOOGLE_PLAY_SERVICE_ACCOUNT;
   }
+
+  console.log("\nwallet — everyone starts at 50 (billing/start50.js)");
+  await test("once: 50 for everyone, paid credits kept, unlimited untouched, settings settled", async () => {
+    const start50 = require("../src/billing/start50");
+    await db.run("DELETE FROM billing_settings");
+    await store.setSetting("growth", { welcome: 500, streakStep: 0 });
+    await store.setSetting("plans", service.DEFAULTS.plans.map((x) => (x.id === "free" ? { ...x, freeDaily: 50 } : x)));
+    env({}); // wallet off: the run switches it to observe
+    const rich = await mk("s50rich"); const plain50 = await mk("s50plain");
+    const boss = await mk("s50boss"); const paidLow = await mk("s50paidlow");
+    await store.addPack(plain50, 500, { what: "old welcome" });
+    await store.addPack(rich, 5000, { what: "bought" });
+    await store.addPack(paidLow, 10, { what: "bought" });
+    for (const u of [rich, paidLow]) {
+      await db.run(`INSERT INTO wallet_orders (user_id, sku, amount_paise, status, created_at, paid_at)
+                    VALUES ($1,'pack_5000',44900,'paid',$2,$2)`, [u, Date.now()]);
+    }
+    await service.setManual(boss, { plan: "pro", unlimited: true, note: "client" });
+    const out = await start50.run({ log: () => {} });
+    assert.ok(out && out.set >= 2 && out.kept >= 1 && out.unlimited >= 1 && out.failed === 0, JSON.stringify(out));
+    assert.strictEqual((await service.balance(plain50)).pack, 50, "500 old welcome → 50");
+    assert.strictEqual((await service.balance(rich)).pack, 5000, "paid credits kept");
+    assert.strictEqual((await service.balance(paidLow)).pack, 50, "paid but under 50 → 50");
+    const b = await service.balance(boss);
+    assert.ok(b.manual && b.manual.unlimited, "unlimited untouched");
+    assert.strictEqual(await service.mode(), "observe");
+    const s = await store.settings(true);
+    assert.deepStrictEqual(["welcome", "trialDays", "streakStep", "streakWeek"].map((k) => s.get("growth")[k]), [50, 0, 0, 0]);
+    assert.strictEqual(s.get("plans").find((p) => p.id === "free").freeDaily, 0);
+    // Already welcomed: the 50 is not doubled the next time the wallet opens.
+    const sum = await service.summary(plain50);
+    assert.deepStrictEqual([sum.credits.total, sum.welcomed], [50, false]);
+    assert.strictEqual(await start50.run({ log: () => {} }), null, "never twice");
+  });
 
   env({});
   console.log(`\n${passed} passed${process.exitCode ? ", some FAILED" : ""}`);

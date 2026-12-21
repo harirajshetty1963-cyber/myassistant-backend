@@ -70,7 +70,7 @@ function withEnv(vars, fn) {
     assert.ok(billing.DEFAULTS.prices.image * usdPerCredit >= 0.213, "a high gpt-image-2 picture");
     assert.ok(billing.DEFAULTS.prices.image_medium * usdPerCredit >= 0.055, "a medium one");
     assert.ok(billing.DEFAULTS.prices.call_minute * usdPerCredit >= 0.10, "a Bolna minute");
-    assert.strictEqual(billing.DEFAULTS.plans.find((p) => p.id === "free").freeDaily, 50, "free allowance unchanged");
+    assert.strictEqual(billing.DEFAULTS.plans.find((p) => p.id === "free").freeDaily, 0, "no daily pot: everyone starts at 50 (2026-12-21)");
     withEnv({ CREDIT_PRICES: '{"image": 900, "nonsense": 5, "call_minute": -1}' }, () => {
       assert.deepStrictEqual(billing.envPrices(), { image: 900 });
     });

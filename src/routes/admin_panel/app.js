@@ -1026,43 +1026,57 @@ function selfCheckCard(id) {
     body);
 }
 
-/* Plan set by hand (owner, 2026-12-17): pick a plan for this person,
-   optionally unlimited (never runs out, no recharge). Works with the
-   wallet switch in any position; a plan with live voice unlocks HD voice. */
+/* THE PERSON'S TIER (owner, 2026-12-21: "only three things: free plan,
+   paid plan, paid unlimited for the super VIPs that we set manually").
+   Free and Paid are the same wallet: a balance that goes down as it is
+   used; a recharge makes it Paid. Unlimited VIP is set here by hand: never
+   runs out, never charged, HD voice always. "Add credits" tops up anyone. */
 function planCard(id) {
-  const box = h("div", { class: "card" }, h("h3", {}, "Plan"), loading());
+  const box = h("div", { class: "card" }, h("h3", {}, "Tier and credits"), loading());
   (async () => {
     try {
-      const [w, mine] = await Promise.all([api("/wallet"), api("/wallet/users/" + id)]);
+      const mine = await api("/wallet/users/" + id);
       const m = mine.manual;
-      const fPlan = h("select", { class: "input" },
-        (w.plans || []).map((p) => h("option", { value: p.id, selected: (m ? m.plan : mine.plan) === p.id },
-          p.name + (p.liveVoice ? " (HD and live voice)" : ""))));
-      const fUnl = h("input", { type: "checkbox", checked: Boolean(m && m.unlimited) });
+      const vip = Boolean(m && m.unlimited);
+      const credits = Number(mine.free || 0) + Number(mine.monthly || 0) + Number(mine.pack || 0);
+      const bought = (mine.activity || []).some((a) => a.kind === "purchase" && /recharge|pack|credits/i.test(a.what || "") && !/welcome/i.test(a.what || ""));
+      const tier = vip ? "Unlimited VIP" : bought ? "Paid" : "Free";
       const fNote = h("input", { class: "input", placeholder: "Note (e.g. client, team)", value: (m && m.note) || "" });
-      const save = h("button", { class: "btn primary", onclick: async () => {
+      const makeVip = h("button", { class: "btn primary", onclick: async () => {
+        if (!confirm("Make this person an Unlimited VIP? They are never charged and never run out.")) return;
         try {
-          await api("/wallet/manual/" + id, { method: "PUT",
-            body: { plan: fPlan.value, unlimited: fUnl.checked, note: fNote.value.trim() } });
-          toast("Plan set to " + fPlan.value + (fUnl.checked ? " (unlimited)." : ".")); box.replaceWith(planCard(id));
+          await api("/wallet/manual/" + id, { method: "PUT", body: { plan: "pro", unlimited: true, note: fNote.value.trim() } });
+          toast("Now an Unlimited VIP."); box.replaceWith(planCard(id));
         } catch (e) { toast(e.message, true); }
-      } }, "Set plan");
-      const clear = m ? h("button", { class: "btn", onclick: async () => {
-        if (!confirm("Remove the plan set by hand? They go back to what their wallet says.")) return;
-        try { await api("/wallet/manual/" + id, { method: "DELETE" }); toast("Manual plan removed."); box.replaceWith(planCard(id)); }
+      } }, "Make Unlimited VIP");
+      const endVip = h("button", { class: "btn", onclick: async () => {
+        if (!confirm("End Unlimited VIP? They go back to their credit balance.")) return;
+        try { await api("/wallet/manual/" + id, { method: "DELETE" }); toast("Unlimited VIP ended."); box.replaceWith(planCard(id)); }
         catch (e) { toast(e.message, true); }
-      } }, "Remove manual plan") : null;
+      } }, "End Unlimited VIP");
+      const add = h("button", { class: "btn", onclick: async () => {
+        const typed = prompt("How many credits to add?", "100");
+        if (typed === null) return;
+        const n = parseInt(typed, 10);
+        if (!Number.isInteger(n) || n <= 0) return toast("That is not a number of credits.", true);
+        const note = prompt("A note for their wallet history:", "Credits added") || "Credits added";
+        try {
+          await api("/wallet/grant", { method: "POST", body: { userId: id, credits: n, note } });
+          toast(n + " credits added."); box.replaceWith(planCard(id));
+        } catch (e) { toast(e.message, true); }
+      } }, "Add credits");
+      const last = (mine.activity || []).slice(0, 6);
       box.replaceChildren(
-        h("h3", {}, "Plan ", h("span", { class: "hint" }, "set by hand; works with the wallet switch in any position")),
-        h("div", { style: "margin-bottom:10px;" }, "Now: ", h("strong", {}, mine.plan),
-          m ? h("span", { class: "badge accent", style: "margin-left:6px;" }, m.unlimited ? "set by hand · unlimited" : "set by hand") : null),
-        h("div", { class: "field" }, h("label", {}, "Plan"), fPlan),
-        h("label", { style: "display:flex; gap:8px; align-items:center; margin:8px 0;" }, fUnl,
-          "Unlimited: never runs out, no recharge needed"),
-        h("div", { class: "field" }, h("label", {}, "Note"), fNote),
-        h("div", { style: "display:flex; gap:8px; flex-wrap:wrap;" }, save, clear));
+        h("h3", {}, "Tier and credits"),
+        h("div", { style: "margin-bottom:10px;" }, "Tier: ", h("strong", {}, tier),
+          h("span", { style: "margin-left:12px;" }, "Credits: ", h("strong", {}, vip ? "Unlimited" : credits.toLocaleString("en-IN")))),
+        vip ? null : h("div", { class: "field" }, h("label", {}, "Note (if making VIP)"), fNote),
+        h("div", { style: "display:flex; gap:8px; flex-wrap:wrap;" }, vip ? endVip : makeVip, vip ? null : add),
+        last.length ? h("table", { style: "margin-top:12px;" }, h("tbody", {},
+          last.map((a) => h("tr", {}, h("td", {}, new Date(Number(a.at)).toLocaleString("en-IN")),
+            h("td", {}, a.what || a.kind), h("td", { class: "num" }, (Number(a.credits) > 0 ? "+" : "") + a.credits))))) : null);
     } catch (e) {
-      box.replaceChildren(h("h3", {}, "Plan"), h("div", { class: "faint" }, "Could not load the plan: " + e.message));
+      box.replaceChildren(h("h3", {}, "Tier and credits"), h("div", { class: "faint" }, "Could not load: " + e.message));
     }
   })();
   return box;
@@ -2894,16 +2908,13 @@ async function viewWallet() {
     if (confirm(`Switch the wallet to ${m.toUpperCase()}?\n\n${MODE[m]}`)) send("/wallet/mode", "POST", { mode: m }, `Wallet is now ${m}.`);
   } }, m[0].toUpperCase() + m.slice(1));
   const grant = h("button", { class: "btn sm", onclick: () => {
-    const userId = prompt("User id to give credits or a plan to:");
+    const userId = prompt("User id to add credits to:");
     if (!userId) return;
-    const plan = prompt("Plan to give for 30 days (plus, pro, professional), or leave blank to give credits only:", "");
-    if (plan === null) return;
-    let credits = "";
-    if (!plan.trim()) { credits = prompt("How many credits?"); if (!credits) return; }
-    const note = prompt("A note for the user's wallet history:", "Credits granted") || "";
-    send("/wallet/grant", "POST", { userId: userId.trim(), plan: plan.trim() || undefined,
-      credits: credits ? parseInt(credits, 10) : undefined, note }, "Granted.");
-  } }, "Give credits or a plan");
+    const credits = prompt("How many credits?", "100");
+    if (!credits) return;
+    const note = prompt("A note for the user's wallet history:", "Credits added") || "";
+    send("/wallet/grant", "POST", { userId: userId.trim(), credits: parseInt(credits, 10), note }, "Credits added.");
+  } }, "Add credits");
   const editPrices = h("button", { class: "btn sm", onclick: () => {
     const next = {};
     for (const [k, v] of Object.entries(d.prices)) {
@@ -2925,7 +2936,6 @@ async function viewWallet() {
       h("div", {}, modeBtn("off"), " ", modeBtn("observe"), " ", modeBtn("enforce"), " ", grant)),
     h("div", { class: "grid kpis" },
       kpi("Recharge income", inr(t.revenuePaise), `${t.paidOrders} paid, ${t.openOrders} not finished`),
-      kpi("On a paid plan", t.subscribers),
       kpi("Credits spent (30d)", t.spent30d.toLocaleString("en-IN")),
       kpi("Credits users still hold", (t.monthlyOutstanding + t.packOutstanding).toLocaleString("en-IN"),
         `${t.packOutstanding.toLocaleString("en-IN")} bought, never lapse`)),
@@ -2934,7 +2944,6 @@ async function viewWallet() {
       h("div", { class: "grid kpis" },
         kpi("Signed up", d.funnel.signups30, `${d.funnel.verified30} verified a number`),
         kpi("Used credits", d.funnel.active30, `${d.funnel.welcomes30} got welcome credits`),
-        kpi("Professional trials", d.funnel.trials30),
         kpi("Joined by invite", d.funnel.referrals30, `${d.funnel.referrals} in all`),
         kpi("Have paid", d.funnel.buyers, `${d.funnel.repeatBuyers} more than once`))) : null,
     h("div", { class: "card table-card" },
@@ -2942,14 +2951,12 @@ async function viewWallet() {
       h("table", {}, h("tbody", {}, Object.entries(d.prices).map(([k, v]) =>
         h("tr", {}, h("td", {}, k.replace(/_/g, " ")), h("td", { class: "num" }, v)))))),
     h("div", { class: "card table-card", style: "margin-top:16px;" },
-      h("div", { style: "padding:14px 16px 0; font-weight:600;" }, "Plans (a 30-day pass) and packs"),
+      h("div", { style: "padding:14px 16px 0; font-weight:600;" }, "Recharge amounts"),
       h("table", {},
-        h("thead", {}, h("tr", {}, h("th", {}, "Name"), h("th", {}, "Price"), h("th", {}, "Credits"), h("th", {}, "Free a day"), h("th", {}, "Live voice"))),
+        h("thead", {}, h("tr", {}, h("th", {}, "Price"), h("th", {}, "Credits"))),
         h("tbody", {},
-          d.plans.map((p) => h("tr", {}, h("td", {}, p.name || p.id), h("td", { class: "num" }, inr(p.pricePaise)),
-            h("td", { class: "num" }, p.credits), h("td", { class: "num" }, p.freeDaily ?? "—"), h("td", {}, p.liveVoice ? "yes" : "no"))),
-          d.packs.map((p) => h("tr", {}, h("td", {}, "Pack"), h("td", { class: "num" }, inr(p.pricePaise)),
-            h("td", { class: "num" }, p.credits), h("td", {}, "—"), h("td", {}, "—")))))),
+          d.packs.map((p) => h("tr", {}, h("td", { class: "num" }, inr(p.pricePaise)),
+            h("td", { class: "num" }, p.credits)))))),
     manualPlansCard()));
 }
 
@@ -2961,15 +2968,15 @@ function manualPlansCard() {
     try {
       const r = await api("/wallet/manual");
       box.replaceChildren(
-        h("div", { style: "padding:14px 16px 0; font-weight:600;" }, "Plans set by hand ",
-          h("span", { class: "hint" }, "set one from Users → a person → Plan")),
+        h("div", { style: "padding:14px 16px 0; font-weight:600;" }, "Unlimited VIPs ",
+          h("span", { class: "hint" }, "set one from Users → a person → Tier and credits")),
         r.users.length ? h("table", {},
-          h("thead", {}, h("tr", {}, h("th", {}, "User"), h("th", {}, "Plan"), h("th", {}, "Unlimited"), h("th", {}, "Note"), h("th", {}, "Set"))),
+          h("thead", {}, h("tr", {}, h("th", {}, "User"), h("th", {}, "Tier"), h("th", {}, "Note"), h("th", {}, "Set"))),
           h("tbody", {}, r.users.map((u) => h("tr", {},
             h("td", {}, h("a", { href: "#/user/" + u.userId }, (u.name || u.email || "user") + " #" + u.userId)),
-            h("td", {}, u.plan), h("td", {}, u.unlimited ? "yes" : "no"), h("td", {}, u.note || ""),
+            h("td", {}, u.unlimited ? "Unlimited VIP" : "Set by hand: " + u.plan), h("td", {}, u.note || ""),
             h("td", {}, u.at ? timeAgo(u.at) : "—")))))
-          : h("div", { class: "chart-empty" }, "No plans set by hand yet."));
+          : h("div", { class: "chart-empty" }, "No Unlimited VIPs yet."));
     } catch (e) {
       box.replaceChildren(h("div", { class: "faint", style: "padding:14px 16px;" }, "Could not load: " + e.message));
     }
