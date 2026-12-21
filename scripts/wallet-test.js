@@ -438,7 +438,7 @@ function env(set) { for (const k of ENV) delete process.env[k]; Object.assign(pr
     const a = await mk("f1"); const b = await mk("f2");
     assert.strictEqual((await growth.redeem(a, await growth.codeFor(host))).referrerPaid, true);
     assert.strictEqual((await growth.redeem(b, await growth.codeFor(host))).referrerPaid, false);
-    assert.strictEqual((await service.balance(b)).pack, 550, "the friend still gets theirs (and the welcome 50)");
+    assert.strictEqual((await service.summary(b)).credits.pack, 550, "the friend still gets theirs (and the welcome 50, given when the wallet is first read)");
     await store.setSetting("growth", { streakStep: 0 });
   });
 
