@@ -7,7 +7,7 @@ user's data in PostgreSQL, and serves the app's API, the admin panel and
 public listing pages.
 
 It pairs with the Flutter app in
-[myassistant-flutter](https://github.com/MyAssistantApps/myassistant-flutter).
+[myassistant-flutter](https://github.com/harirajshetty1963-cyber/myassistant-flutter).
 
 > **This repository is public.** Never commit `.env`,
 > `firebase-adminsdk.json`, keystores or any key. `.gitignore` already
@@ -54,7 +54,7 @@ The quickest path sets up the backend **and** the app. It is the same
 `setup.sh` in both repositories:
 
 ```bash
-git clone https://github.com/MyAssistantApps/myassistant-backend.git
+git clone https://github.com/harirajshetty1963-cyber/myassistant-backend.git
 cd myassistant-backend
 ./setup.sh            # full setup, then backend + app running
 ./setup.sh --no-run   # set everything up, start nothing

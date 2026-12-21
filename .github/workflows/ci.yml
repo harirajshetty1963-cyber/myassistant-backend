@@ -80,7 +80,7 @@ jobs:
           path: myassistant-backend
       - uses: actions/checkout@v7
         with:
-          repository: MyAssistantApps/myassistant-flutter
+          repository: harirajshetty1963-cyber/myassistant-flutter
           # The app's live branch — the halves must agree with what ships.
           ref: production
           path: myassistant-flutter
