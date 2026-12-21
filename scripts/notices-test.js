@@ -81,6 +81,10 @@ async function test(name, fn) {
   const db = require("../src/db");
   await db.init();
   await require("../src/billing/store").migrate();
+  // The switch set by the owner (or the one-time 50-credit reset) wins
+  // over CREDITS: these tests drive CREDITS, so none may be stored.
+  await db.run("DELETE FROM billing_settings WHERE key = 'mode'");
+  await require("../src/billing/store").settings(true);
   const tag = `nt${String(Date.now()).slice(-7)}`;
   const mk = async (name, { lastSeen = NOON_IST, createdAt = NOON_IST - 90 * DAY } = {}) => Number((await db.one(
     `INSERT INTO users (email, name, fcm_token, created_at, last_seen_at, tz_offset_min)
