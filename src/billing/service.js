@@ -275,7 +275,7 @@ async function allowed(userId, action) {
 /**
  * CREDITS ARE THE ONLY LIMIT (owner, 2026-12-21): "as long as the user has
  * credits, the assistant must not stop, HD (OpenAI) voice included".
- * True while the wallet is enforced and this person has credits they paid
+ * True while the wallet is on (observe or enforce) and this person has credits they paid
  * for: a paid plan (with live voice) with credits left, or recharge-pack
  * credits. Free daily credits alone do not count (HD voice stays a paid
  * feature, cost plan 2026-12-17). Never throws.
@@ -283,7 +283,7 @@ async function allowed(userId, action) {
 async function hasPaidCredits(userId) {
   if (!userId) return false;
   try {
-    if ((await mode()) !== "enforce") return false;
+    if ((await mode()) === "off") return false;
     const b = await balance(userId);
     if (b.manual && b.manual.unlimited) return true;
     if (!(b.total > 0)) return false;
