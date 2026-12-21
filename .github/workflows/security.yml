@@ -16,7 +16,8 @@
 name: security
 on:
   push:
-    branches: ["**"]
+    # development-no-app is the owner's save branch: no Actions run there.
+    branches: ["**", "!development-no-app"]
   pull_request:
   schedule:
     - cron: "17 3 * * 1"
