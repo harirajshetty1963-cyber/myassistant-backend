@@ -295,7 +295,7 @@ function env(set) { for (const k of ENV) delete process.env[k]; Object.assign(pr
   });
 
   // ---------------- enforcement ----------------
-  await test("an empty wallet: the assistant's answer is a 402 the phone recognises (stream and plain)", async () => {
+  await test("an empty wallet: the answer is NEVER refused for credits; only HD voice is (phone voice speaks)", async () => {
     const express = require("express");
     const u = await mk("empty-ai");
     const app = express();
@@ -307,14 +307,18 @@ function env(set) { for (const k of ENV) delete process.env[k]; Object.assign(pr
     try {
       env({ CREDITS: "enforce" });
       await service.charge(u, 100, "used the day's free credits");
+      // The text answer is not refused for credits (owner, 2026-12-21). It
+      // may still fail here for want of an AI key, but never as a 402.
       const plain = await post({ contents: [] });
-      assert.strictEqual(plain.status, 402);
-      const pj = await plain.json();
-      assert.deepStrictEqual([pj.error.status, pj.error.code], [402, "credits"]);
+      assert.notStrictEqual(plain.status, 402);
       const streamed = await (await post({ stream: true, contents: [] })).text();
-      const first = JSON.parse(streamed.split("\n").find((l) => l.startsWith("data: {")).slice(6));
-      assert.deepStrictEqual([first.error.status, first.error.code], [402, "credits"]);
-      assert.ok(streamed.includes("data: [DONE]"));
+      assert.ok(!/"code":"credits"/.test(streamed), streamed.slice(0, 200));
+      // HD voice (an AUDIO request) with no paid credits: the quiet "saver"
+      // 402, after which the phone's own voice speaks.
+      const hd = await post({ contents: [], generationConfig: { responseModalities: ["AUDIO"] } });
+      assert.strictEqual(hd.status, 402);
+      assert.strictEqual((await hd.json()).error.code, "saver");
+      assert.strictEqual(await require("../src/ai/config").premiumVoiceFor(u), false);
       // Wallet off: never refused.
       env({ CREDITS: "off" });
       const allowed = await service.allowed(u, "turn");
@@ -334,8 +338,10 @@ function env(set) { for (const k of ENV) delete process.env[k]; Object.assign(pr
     assert.deepStrictEqual([noPlan.ok, noPlan.code], [false, "plan"]);
     assert.strictEqual((await service.allowed(u, "turn")).ok, true, "the free daily credits still work");
     await service.charge(u, 100, "used the day's free credits");
-    const empty = await service.allowed(u, "turn");
-    assert.deepStrictEqual([empty.ok, empty.code], [false, "credits"]);
+    // Out of credits, a reply is still allowed (spoken by the phone voice);
+    // things that cost real money still need credits.
+    assert.strictEqual((await service.allowed(u, "turn")).ok, true);
+    assert.deepStrictEqual((await service.allowed(u, "image")).code, "credits");
     await store.setPlan(u, "plus", 1500, { what: "t" });
     assert.strictEqual((await service.allowed(u, "live")).ok, true);
     await service.charge(u, 1500, "the month's credits");

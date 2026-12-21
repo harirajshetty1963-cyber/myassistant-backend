@@ -152,8 +152,9 @@ async function premiumVoiceFor(userId) {
     if (manual && manual.unlimited) return true;
     if (manual) return Boolean((await billing.balance(userId)).plan.liveVoice);
     if ((await billing.mode()) === "off") return false;
-    const b = await billing.balance(userId);
-    return Boolean(b.plan && b.plan.liveVoice) && b.total > 0;
+    // Paid credits mean HD voice, on any plan, until they run out
+    // (owner, 2026-12-21: recharge-pack credits count, not only a plan).
+    return await billing.hasPaidCredits(userId);
   } catch (e) {
     console.warn("voice tier: wallet unavailable:", e.message);
     return false;

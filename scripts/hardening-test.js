@@ -117,13 +117,12 @@ function spendDb({ global = 0, user = 0, sessions = 0, globalSessions = 0, fail 
     } finally { restore(); }
   });
 
-  await atest("wallet ENFORCED: no per-user daily cap for anyone; only the global fuse remains", async () => {
+  await atest("wallet ENFORCED: an account with NO paid credits keeps the per-account fuse", async () => {
     budget._reset();
-    const restore = stubDb(spendDb({ global: 5, user: 50, sessions: 9999 }));
+    const restore = stubDb(spendDb({ global: 5, user: 50, sessions: 0 }));
     try {
       await withEnv({ CREDITS: "enforce", SPEND_DAILY_USD_USER: 3, SPEND_DAILY_USD_GLOBAL: 40 }, async () => {
-        await budget.check({ path: "/chat/completions", userId: 9 });
-        await budget.check({ path: "/realtime/client_secrets", userId: 9 });
+        await assert.rejects(budget.check({ path: "/chat/completions", userId: 9 }), (e) => e.scope === "user");
       });
     } finally { restore(); }
   });

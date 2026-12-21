@@ -250,20 +250,47 @@ async function allowed(userId, action) {
   if (b.manual && b.manual.unlimited) return { ok: true };
   const p = await table("prices");
   if (action === "live") {
-    if (!b.plan.liveVoice) {
-      return { ok: false, code: "plan", message: "Live voice is part of the paid plans. Standard voice is used instead." };
+    // Recharge-pack credits unlock it on any plan (owner, 2026-12-21).
+    if (!b.plan.liveVoice && !(Number(b.pack) > 0)) {
+      return { ok: false, code: "plan", message: "Live voice uses credits. The standard voice is used instead." };
     }
     if (b.total < p.live_minute / 4) {
-      return { ok: false, code: "credits", message: "You are out of credits for live voice. Standard voice is used instead; add credits in Wallet." };
+      return { ok: false, code: "credits", message: "Live voice uses credits. The standard voice is used instead." };
     }
     return { ok: true };
   }
-  const need = { turn: 1, search: p.web_search, image: p.image, call: p.call_minute }[action] ?? 1;
+  // THE ANSWER NEVER STOPS (owner, 2026-12-21): credits buy the HD/live
+  // voice, images and AI calls; a reply itself is never refused for credits.
+  // With none left it is spoken by the phone's own voice (config.js
+  // premiumVoiceFor turns false), and charge() simply takes nothing.
+  if (action === "turn" || action === "search") return { ok: true };
+  const need = { image: p.image, call: p.call_minute }[action] ?? 1;
   if (b.total < need) {
     return { ok: false, code: "credits",
-      message: "You have used your credits for today. Add credits in Wallet, or continue tomorrow." };
+      message: "This needs credits. Add credits in Wallet to use it." };
   }
   return { ok: true };
+}
+
+/**
+ * CREDITS ARE THE ONLY LIMIT (owner, 2026-12-21): "as long as the user has
+ * credits, the assistant must not stop, HD (OpenAI) voice included".
+ * True while the wallet is enforced and this person has credits they paid
+ * for: a paid plan (with live voice) with credits left, or recharge-pack
+ * credits. Free daily credits alone do not count (HD voice stays a paid
+ * feature, cost plan 2026-12-17). Never throws.
+ */
+async function hasPaidCredits(userId) {
+  if (!userId) return false;
+  try {
+    if ((await mode()) !== "enforce") return false;
+    const b = await balance(userId);
+    if (b.manual && b.manual.unlimited) return true;
+    if (!(b.total > 0)) return false;
+    return Boolean(b.plan && b.plan.liveVoice) || Number(b.pack) > 0;
+  } catch (_) {
+    return false;
+  }
 }
 
 /* ---------------- what the phone shows ---------------- */
@@ -484,6 +511,6 @@ async function grant(userId, { plan, credits, days, note }) {
 module.exports = {
   DEFAULTS, mode, table, minutesOf, turnCost, charge, chargeTurn, chargeAction, allowed, balance,
   summary, buy, onWebhook, grant, canSell, notify, BuyError, MODES, skuOf, envPrices,
-  manualPlans, manualFor, setManual, clearManualOnPurchase, UNLIMITED,
+  manualPlans, manualFor, setManual, clearManualOnPurchase, UNLIMITED, hasPaidCredits,
   ordersFor, orderStatus, returnUrl,
 };

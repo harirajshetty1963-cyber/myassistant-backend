@@ -87,6 +87,27 @@ async function t(name, fn) {
     settings.delete("mode");
   });
 
+  await t("credits are the only limit: a Free plan with recharge-pack credits has HD voice and no caps", async () => {
+    settings.set("mode", "enforce");
+    wallets.set(20, { user_id: 20, plan: "free", free_used: 0, monthly_left: 0, pack_left: 300, period_end: 0 });
+    wallets.set(21, { user_id: 21, plan: "free", free_used: 0, monthly_left: 0, pack_left: 0, period_end: 0 });
+    wallets.set(22, { user_id: 22, plan: "pro", free_used: 999, monthly_left: 0, pack_left: 0, period_end: 0 });
+    const db = require("../src/db");
+    const saved = db.one;
+    db.one = async (sql) => (/user_id = \$1/.test(sql) ? { usd: 999, sessions: 99999, verified: true } : { usd: 9999, sessions: 99999 });
+    const budget = require("../src/ops/budget");
+    budget._reset();
+    try {
+      assert.strictEqual(await config.premiumVoiceFor(20), true, "pack credits: HD voice");
+      assert.strictEqual((await service.allowed(20, "live")).ok, true);
+      await budget.check({ path: "/audio/speech", userId: 20 }); // over every cap, still served
+      await budget.check({ path: "/realtime/client_secrets", userId: 20 });
+      assert.strictEqual(await config.premiumVoiceFor(21), false, "free daily credits alone: phone voice");
+      assert.strictEqual(await config.premiumVoiceFor(22), false, "paid plan with no credits left: phone voice");
+      await assert.rejects(budget.check({ path: "/audio/speech", userId: 21 }), (e) => e.scope === "global");
+    } finally { db.one = saved; budget._reset(); settings.delete("mode"); }
+  });
+
   await t("a manual Free plan has no premium voice", async () => {
     await service.setManual(8, { plan: "free" });
     assert.strictEqual(await config.premiumVoiceFor(8), false);

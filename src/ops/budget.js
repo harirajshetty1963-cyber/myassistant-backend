@@ -45,9 +45,11 @@
  *  UNLIMITED plan in the admin panel (billing/service.js manual plans), or
  *  listed in SPEND_UNCAPPED_USERS (comma-separated user ids), is never
  *  refused here: no per-user cap, no session count, no global cap. Their
- *  spend is still metered and still counts toward the global sum. And while
- *  the wallet is enforced (CREDITS=enforce or the admin switch), the
- *  per-user caps apply to NO ONE: the wallet is the per-person limit. Until
+ *  spend is still metered and still counts toward the global sum. While
+ *  the wallet is enforced, a person with PAID credits (billing/service.js
+ *  hasPaidCredits) is uncapped too: credits are their only limit, so the
+ *  HD voice never stops while they have some. The caps here remain only
+ *  for accounts with no paid credits. Until
  *  this date the unlimited client hit the $3 per-user cap every evening and
  *  the phone, reading the 402, told them to recharge their wallet.
  * ─────────────────────────────────────────────────────────────────────────
@@ -172,25 +174,29 @@ function listedUncapped() {
     .map(Number).filter((n) => Number.isInteger(n) && n > 0));
 }
 
-/** Is the wallet enforced (billing/service.js mode)? Unknown = no. */
-async function walletEnforced() {
-  try {
-    return (await require("../billing/service").mode()) === "enforce";
-  } catch (_) {
-    return false;
-  }
-}
-
-/** Is this person exempt from every cap here? Never throws; unknown = no. */
-async function uncapped(uid) {
+/**
+ * Is this person exempt from every cap here, global included? Yes for an
+ * unlimited plan, SPEND_UNCAPPED_USERS, and (owner, 2026-12-21) anyone with
+ * paid credits while the wallet is enforced: their credits are their limit.
+ * Cached for CACHE_MS. Never throws; unknown = no.
+ */
+const uncappedCache = new Map(); // uid -> { at, value }
+async function uncapped(uid, now = Date.now()) {
   if (!uid) return false;
   if (listedUncapped().has(Number(uid))) return true;
+  const hit = uncappedCache.get(uid);
+  if (hit && now - hit.at < CACHE_MS) return hit.value;
+  let value = false;
   try {
-    const manual = await require("../billing/service").manualFor(uid);
-    return Boolean(manual && manual.unlimited);
+    const billing = require("../billing/service");
+    const manual = await billing.manualFor(uid);
+    value = Boolean(manual && manual.unlimited) || (await billing.hasPaidCredits(uid));
   } catch (_) {
-    return false;
+    value = false;
   }
+  uncappedCache.set(uid, { at: now, value });
+  if (uncappedCache.size > 5000) uncappedCache.clear();
+  return value;
 }
 
 /**
@@ -202,7 +208,7 @@ async function check({ path = "", userId, now = Date.now() } = {}) {
   if (!lim.global && !lim.user && !lim.sessions && !lim.sessionsGlobal) return;
   const realtime = String(path).startsWith("/realtime");
   const uid = userId === undefined ? require("./spend").currentUser() : userId;
-  if (await uncapped(uid)) return;
+  if (await uncapped(uid, now)) return;
   try {
     if (lim.global || (realtime && lim.sessionsGlobal)) {
       const g = await globalTotals(now);
@@ -212,11 +218,11 @@ async function check({ path = "", userId, now = Date.now() } = {}) {
       }
       if (realtime && lim.sessionsGlobal && g.sessions >= lim.sessionsGlobal) throw new BudgetError("realtime");
     }
-    // THE WALLET IS THE ONLY PER-PERSON LIMIT (owner, 2026-12-21): while the
-    // wallet is enforced, what they recharged is what they can use, and no
-    // daily per-user cap applies to anyone. With the wallet off, nothing
-    // else would bound one account, so the caps stay as the safety net.
-    if (uid && (lim.user || lim.sessions) && !(await walletEnforced())) {
+    // Anyone with paid credits or an unlimited plan returned above: no daily
+    // limit. What remains is a fuse for accounts with NO paid credits, whose
+    // replies are free (owner, 2026-12-21): one heavy or scripted free
+    // account must not use up the whole day for every other free user.
+    if (uid && (lim.user || lim.sessions)) {
       const u = await userSpend(uid, now);
       const cap = !u.verified && lim.unverified ? Math.min(lim.unverified, lim.user || Infinity) : lim.user;
       if (cap && u.usd >= cap) throw new BudgetError("user");
@@ -233,4 +239,4 @@ async function check({ path = "", userId, now = Date.now() } = {}) {
   }
 }
 
-module.exports = { check, BudgetError, limits, globalSpend, uncapped, _reset() { cache.clear(); alerted.clear(); } };
+module.exports = { check, BudgetError, limits, globalSpend, uncapped, _reset() { cache.clear(); alerted.clear(); uncappedCache.clear(); } };
