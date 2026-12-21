@@ -147,30 +147,107 @@ function cleanBlocks(list) {
  * AI plan of the day. `ai` is injectable for tests:
  *   async ({system, prompt}) => ({ blocks:[...], note })
  */
-async function planDay(userId, tz = 330, { force = false, ai = askAi } = {}) {
+/** "HH:MM" on the user's clock for an epoch-ms time. */
+function clockOf(ms, tz) {
+  const d = new Date(ms + tz * 60_000);
+  return `${String(d.getUTCHours()).padStart(2, "0")}:${String(d.getUTCMinutes()).padStart(2, "0")}`;
+}
+
+/**
+ * Everything already fixed today, from every source the schedule knows
+ * (calendar, bookings, client/patient recalls, timed reminders). If the
+ * schedule cannot be read at all, today's reminders alone, as before.
+ * `failed` names the sources that could not be reached, so the plan can
+ * say so instead of pretending the day is empty.
+ */
+async function fixedToday(userId, tz, items) {
+  try {
+    const out = await require("../services/schedule").forDay(userId, { dayOffset: 0, tzOffsetMin: tz });
+    const fixed = out.items.filter((x) => !x.allDay && Number.isFinite(x.at)).map((x) => ({
+      at: x.at,
+      endAt: Number.isFinite(x.endAt) && x.endAt > x.at ? x.endAt : null,
+      title: String(x.title || "").replace(/\s+/g, " ").trim().slice(0, 90) || "Appointment",
+      source: x.source,
+    }));
+    return { fixed, failed: out.failed || [] };
+  } catch {
+    return {
+      fixed: items.reminders.map((r) => ({ at: r.at, endAt: null, title: r.text, source: "reminder" })),
+      failed: ["calendar"],
+    };
+  }
+}
+
+/**
+ * The plan never double-books a meeting. Calendar events have a real span:
+ * any block that is not itself that meeting and overlaps it is dropped, and
+ * a meeting the AI left out is put back. Meetings are always kept within the
+ * cap; other blocks fill what is left, earliest first.
+ */
+function fitAround(blocks, fixed, tz) {
+  const meetings = fixed.filter((f) => f.endAt).map((f) => {
+    const start = clockOf(f.at, tz);
+    let end = clockOf(f.endAt, tz);
+    if (end <= start) end = "23:59"; // runs past midnight
+    return { start, end, title: f.title, kind: "meeting" };
+  });
+  const overlaps = (b, m) => b.start < m.end && m.start < b.end;
+  const sameAs = (b, m) => b.start === m.start && b.kind === "meeting";
+  const others = blocks.filter((b) => !meetings.some((m) => sameAs(b, m) || overlaps(b, m)));
+  const room = Math.max(0, 12 - meetings.length);
+  const out = [...meetings, ...others.slice(0, room)];
+  out.sort((p, q) => p.start.localeCompare(q.start));
+  return out;
+}
+
+/** What the plan was made from. A cached plan is used only while this is unchanged. */
+function basisOf(fixed, promises, priorities = []) {
+  const key = JSON.stringify([
+    fixed.map((f) => [f.at, f.endAt, f.title]),
+    promises.map((p) => p.id),
+    priorities,
+  ]);
+  return require("crypto").createHash("sha1").update(key).digest("hex").slice(0, 16);
+}
+
+/**
+ * AI plan of the day. `ai` is injectable for tests:
+ *   async ({system, prompt}) => ({ blocks:[...], note })
+ * `schedule` is injectable too: async () => ({ fixed, failed }).
+ */
+async function planDay(userId, tz = 330, { force = false, ai = askAi, schedule = null, priorities: said = null } = {}) {
   const { user, pack } = await userPack(userId);
   const day = S.localDay(Date.now(), tz);
-  if (!force) {
-    const cached = await store.dayPlan(userId, day);
-    if (cached && cached.pack === pack.id) return cached;
-  }
   const momentum = require("../momentum/service");
   const [items, mom] = await Promise.all([
     todayItems(userId, tz),
     momentum.summary(userId, day, { tz }).catch(() => null),
   ]);
-  const fmt = (ms) => {
-    const d = new Date(ms + tz * 60_000);
-    return `${String(d.getUTCHours()).padStart(2, "0")}:${String(d.getUTCMinutes()).padStart(2, "0")}`;
-  };
-  const priorities = (mom?.priorities || []).filter((p) => !p.done).map((p) => p.title);
+  const { fixed, failed } = schedule ? await schedule() : await fixedToday(userId, tz, items);
+  const cached = await store.dayPlan(userId, day);
+  // Priorities said in conversation ("plan my day, I must finish the deck")
+  // replace the old Today's 3 (Momentum, removed 2026-09-29). Said once,
+  // they stay with today's plan, so a re-plan after a meeting moves keeps them.
+  const asked = Array.isArray(said)
+    ? said.map((x) => String(x || "").replace(/\s+/g, " ").trim().slice(0, 90)).filter(Boolean).slice(0, 5)
+    : null;
+  const kept = asked || (Array.isArray(cached?.priorities) ? cached.priorities : []);
+  const basis = basisOf(fixed, items.promises, kept);
+  if (!force && !asked) {
+    // A meeting added, moved or cancelled since the plan was made, or a
+    // promise kept, makes the cached plan wrong: plan again.
+    if (cached && cached.pack === pack.id && cached.basis === basis) return cached;
+  }
+  const fmt = (ms) => clockOf(ms, tz);
+  const priorities = kept.length ? kept : (mom?.priorities || []).filter((p) => !p.done).map((p) => p.title);
   const nowLocal = fmt(Date.now());
   const prompt = [
     `Profession: ${user.profession || pack.title}. Today is ${day}; the time now is ${nowLocal}.`,
     `Typical day for this profession:\n${pack.day.map((b) => `${b.start}-${b.end} ${b.title} (${b.kind})`).join("\n")}`,
     priorities.length ? `Today's top priorities:\n- ${priorities.join("\n- ")}` : "No priorities set yet.",
-    items.reminders.length
-      ? `Fixed items today (keep their times):\n${items.reminders.map((r) => `${fmt(r.at)} ${r.text}`).join("\n")}`
+    fixed.length
+      ? `Fixed items today (keep their times; a range is a meeting, never put anything else inside it):\n${
+        fixed.map((f) => `${fmt(f.at)}${f.endAt ? `-${fmt(f.endAt)}` : ""} ${f.title}`).join("\n")}`
       : "No fixed items today.",
     items.promises.length
       ? `Open promises to others:\n${items.promises.map((p) => `- ${p.text}${p.owedTo ? ` (to ${p.owedTo})` : ""}`).join("\n")}`
@@ -190,7 +267,8 @@ async function planDay(userId, tz = 330, { force = false, ai = askAi } = {}) {
     blocks = cleanBlocks(pack.day);
     note = "";
   }
-  const plan = { day, blocks, note, source };
+  blocks = fitAround(blocks, fixed, tz);
+  const plan = { day, blocks, note, source, basis, failed, priorities: kept };
   await store.saveDayPlan(userId, day, pack.id, plan);
   return { pack: pack.id, ...plan, createdAt: Date.now() };
 }
@@ -238,4 +316,4 @@ async function askAi({ system, prompt }) {
   return JSON.parse(r.reply || "{}");
 }
 
-module.exports = { overview, setRoutine, planDay, nextAt, cleanBlocks, WorkspaceError };
+module.exports = { overview, setRoutine, planDay, nextAt, cleanBlocks, fitAround, WorkspaceError };

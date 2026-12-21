@@ -91,6 +91,61 @@ async function recentEmails(userId, { max = 10, q } = {}) {
     }));
 }
 
+/**
+ * MAIL THE USER SENT THAT NOBODY ANSWERED (2026-12-21) — the follow-up
+ * list. Threads where the user wrote last, 2 to `days` days ago, to a
+ * person: the newest message of the thread carries the SENT label. A
+ * thread with a reply after it is not waiting; neither is mail to a bulk
+ * or no-reply address.
+ * @returns null when Gmail isn't linked; else
+ *   [{ threadId, id, to, toEmail, subject, snippet, sentAt }]
+ */
+async function awaitingReplies(userId, { days = 7, max = 8 } = {}) {
+  const list = await gget(
+    userId,
+    "https://gmail.googleapis.com/gmail/v1/users/me/messages" +
+      `?maxResults=${Math.min(max * 3, 30)}&q=${encodeURIComponent(`in:sent newer_than:${days}d older_than:2d`)}`
+  );
+  if (list === null) return null;
+  const seen = new Set();
+  const threadIds = [];
+  for (const m of list.messages || []) {
+    if (!seen.has(m.threadId)) {
+      seen.add(m.threadId);
+      threadIds.push(m.threadId);
+    }
+  }
+  const threads = await Promise.all(
+    threadIds.slice(0, max * 2).map((id) =>
+      gget(
+        userId,
+        `https://gmail.googleapis.com/gmail/v1/users/me/threads/${id}` +
+          "?format=metadata&metadataHeaders=To&metadataHeaders=Subject"
+      ).catch(() => null)
+    )
+  );
+  const out = [];
+  for (const t of threads) {
+    const msgs = (t && t.messages) || [];
+    const last = msgs[msgs.length - 1];
+    if (!last || !(last.labelIds || []).includes("SENT")) continue; // answered
+    const to = header(last, "To");
+    const toEmail = fromEmail(to.split(",")[0] || "");
+    if (!toEmail || /no-?reply|donotreply|notifications?@|mailer-daemon/i.test(toEmail)) continue;
+    out.push({
+      threadId: t.id,
+      id: last.id,
+      to: fromName(to.split(",")[0] || ""),
+      toEmail,
+      subject: header(last, "Subject") || "(no subject)",
+      snippet: (last.snippet || "").slice(0, 160),
+      sentAt: Number(last.internalDate) || null,
+    });
+    if (out.length >= max) break;
+  }
+  return out;
+}
+
 /** Decode a Gmail base64url body chunk. */
 function b64urlText(data) {
   try {
@@ -415,5 +470,5 @@ function describeMeetingPrep(prep, tzOffsetMin) {
 module.exports = {
   recentEmails, upcomingEvents, describeEmails, describeEvents,
   createDraft, messageMeta, createEvent, updateEvent, deleteEvent,
-  meetingPrep, describeMeetingPrep, messageBody, sendEmail,
+  meetingPrep, describeMeetingPrep, messageBody, sendEmail, awaitingReplies,
 };

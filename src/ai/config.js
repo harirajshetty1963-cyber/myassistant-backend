@@ -35,6 +35,11 @@ const TOOL_VERBS = [
   // The shopping list and the kitchen (2026-09-29).
   "shopping list", "shopping", "to my list", "need to buy", "buy", "cart",
   "pantry", "recipe", "cook", "grocery", "groceries", "kirana",
+  // Planning (2026-12-21): plan_day, and the Hinglish a busy day is said in.
+  // Without these "aaj ka plan banao" or "kal 9 baje yaad dilana" reach the
+  // phone's model, which has no tools at all.
+  "plan", "replan", "inbox", "yaad", "dilana", "dila do", "baje", "milna",
+  "bhejo", "bhej do", "call karo", "phone karo", "call lagao",
 ];
 
 // Builds released before 2026-11-21 still have a Google-grounded "search"

@@ -72,6 +72,9 @@ async function calendarItems(userId, win) {
       who: "",
       where: e.location || "",
       at,
+      // The day planner needs the span, not only the start, so it never
+      // puts a focus block on top of a meeting. Null for all-day events.
+      endAt: e.allDay ? null : isoToMs(e.end),
       allDay: Boolean(e.allDay),
       note: "",
       source: "calendar",

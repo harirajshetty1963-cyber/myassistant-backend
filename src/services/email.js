@@ -648,6 +648,8 @@ async function listImportant(userId, { limit = 12, force = false } = {}) {
 function clearInboxCache(userId) {
   _impCache.delete(Number(userId));
   _impCache.delete(String(userId));
+  // The sorted inbox (inbox/triage.js) was made from the same mailbox.
+  require("../inbox/triage").clearCache(userId);
 }
 
 module.exports = {

@@ -123,6 +123,82 @@ const HHMM = /^([01]\d|2[0-3]):[0-5]\d$/;
     assert.strictEqual(svc.cleanBlocks(Array(30).fill({ start: "09:00", end: "10:00", title: "x", kind: "task" })).length, 12);
   });
 
+  // The plan must never double-book a calendar meeting (2026-12-21).
+  const tz = 330;
+  const base = Date.UTC(2026, 11, 21) - tz * 60_000;
+  const at = (h, m = 0) => base + (h * 60 + m) * 60_000;
+
+  await test("a block overlapping a calendar meeting is dropped and the meeting is kept", () => {
+    const out = svc.fitAround([
+      { start: "10:00", end: "12:00", title: "Deep work", kind: "focus" },
+      { start: "12:00", end: "12:30", title: "Lunch", kind: "break" },
+    ], [{ at: at(11), endAt: at(12), title: "Client call" }], tz);
+    assert.deepStrictEqual(out.map((b) => `${b.start}-${b.end} ${b.title} ${b.kind}`),
+      ["11:00-12:00 Client call meeting", "12:00-12:30 Lunch break"]);
+  });
+
+  await test("the AI's own copy of a meeting is not doubled; a point reminder blocks nothing", () => {
+    const out = svc.fitAround([
+      { start: "11:00", end: "12:00", title: "Client call", kind: "meeting" },
+      { start: "15:00", end: "16:00", title: "Write the report", kind: "focus" },
+    ], [
+      { at: at(11), endAt: at(12), title: "Client call" },
+      { at: at(15, 30), endAt: null, title: "Pay rent" },
+    ], tz);
+    assert.deepStrictEqual(out.map((b) => b.title), ["Client call", "Write the report"]);
+  });
+
+  console.log("\nfinding a free time");
+  const slots = require("../src/workspace/slots");
+  // Mon 21 Dec 2026, 08:00 IST.
+  const mon = Date.UTC(2026, 11, 21) - tz * 60_000;
+  const nowMon = mon + 8 * 3600_000;
+
+  await test("three slots, one per day, first free time each day, never over a meeting", () => {
+    const days = [mon, mon + 86_400_000, mon + 2 * 86_400_000];
+    const busy = [{ start: mon + 10 * 3600_000, end: mon + 11.5 * 3600_000 }]; // Mon 10:00-11:30
+    const out = slots.pickSlots({ busy, days, tz, durationMin: 30, now: nowMon });
+    assert.strictEqual(out.length, 3);
+    // Monday: 10:00 is busy and the 10-minute buffer pushes 11:30 to 12:00.
+    assert.strictEqual(out[0].label, "Mon 21 Dec, 12 pm");
+    assert.strictEqual(out[1].start, mon + 86_400_000 + 10 * 3600_000);
+    assert.strictEqual(out[2].start, mon + 2 * 86_400_000 + 10 * 3600_000);
+  });
+
+  await test("one day gives three slots at least two hours apart; none in the past", () => {
+    const out = slots.pickSlots({ days: [mon], tz, durationMin: 60, now: mon + 13 * 3600_000 });
+    assert.strictEqual(out.length, 3);
+    assert.ok(out[0].start >= mon + 13.5 * 3600_000);
+    for (let i = 1; i < out.length; i++) assert.ok(out[i].start - out[i - 1].start >= 2 * 3600_000);
+  });
+
+  await test("a full day gives nothing; working hours are respected", () => {
+    const out = slots.pickSlots({ busy: [{ start: mon, end: mon + 86_400_000 }], days: [mon], tz, now: nowMon });
+    assert.deepStrictEqual(out, []);
+    const late = slots.pickSlots({ days: [mon], tz, durationMin: 30, fromMin: 17 * 60, toMin: 18 * 60, now: nowMon });
+    assert.deepStrictEqual(late.map((s) => s.start), [mon + 17 * 3600_000]);
+  });
+
+  await test("days: tomorrow, a weekday, next week and the default skip Sunday", () => {
+    const d = (ms) => slots.labelOf(ms + 10 * 3600_000, tz).split(",")[0];
+    assert.deepStrictEqual(slots.daysFor("tomorrow", tz, nowMon).map(d), ["Tue 22 Dec"]);
+    assert.deepStrictEqual(slots.daysFor("thursday", tz, nowMon).map(d), ["Thu 24 Dec"]);
+    assert.deepStrictEqual(slots.daysFor("next week", tz, nowMon).map(d),
+      ["Mon 28 Dec", "Tue 29 Dec", "Wed 30 Dec", "Thu 31 Dec", "Fri 1 Jan"]);
+    assert.deepStrictEqual(slots.daysFor("", tz, nowMon + 5 * 86_400_000).map(d),
+      ["Sat 26 Dec", "Mon 28 Dec", "Tue 29 Dec", "Wed 30 Dec", "Thu 31 Dec"]);
+    assert.deepStrictEqual(slots.daysFor("2026-12-24", tz, nowMon).map(d), ["Thu 24 Dec"]);
+  });
+
+  await test("meetings always fit within the cap; a meeting past midnight ends at 23:59", () => {
+    const many = Array.from({ length: 12 }, (_, i) => ({
+      start: `0${i % 10}:00`.slice(-5), end: `0${i % 10}:30`.slice(-5), title: `t${i}`, kind: "task" }));
+    const out = svc.fitAround(svc.cleanBlocks(many), [{ at: at(23), endAt: at(24, 30), title: "Late launch" }], tz);
+    assert.ok(out.length <= 12);
+    const late = out.find((b) => b.title === "Late launch");
+    assert.strictEqual(late.end, "23:59");
+  });
+
   if (!hasDb) {
     console.log("\nworkspace DB tests: skipped (set DATABASE_URL to a throwaway database)");
   } else {

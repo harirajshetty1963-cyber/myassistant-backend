@@ -157,12 +157,14 @@ function selectForTurn(tools, text, { history = [], sessionId = "" } = {}) {
   // word in a long description) has told us nothing, and trimming on that
   // is how a capability quietly disappears. Only a confident match — a
   // tool NAME hit, or three separate description hits — earns a trim.
-  if (signal < MIN_SIGNAL || best < 3) return null;
+  const liveNames = new Set(tools.map((t) => t.name));
+  const strong = strongPinsFor(text, liveNames);
+  if ((signal < MIN_SIGNAL || best < 3) && !strong.length) return null;
 
   scored.sort((a, b) => b[1] - a[1]);
   const picked = new Set(CORE);
   // Words that name their tools outright go before the carried set.
-  for (const n of pinnedFor(text, new Set(tools.map((t) => t.name)))) picked.add(n);
+  for (const n of pinnedFor(text, liveNames)) picked.add(n);
   for (const n of carried(sessionId)) picked.add(n);
   for (const [n] of scored) {
     if (picked.size >= MAX_TOOLS) break;
@@ -258,7 +260,47 @@ const PINS = [
     rx: /\b(search results?|google (it|that|this)|google\b.*\bfor|on google|search (for )?.+ on google|^google\b)/i,
     tools: ["show_search_results"],
   },
+  // PLANNING AND HINGLISH (2026-12-21). These pins are STRONG: a hit counts
+  // as a confident read of the turn even when no English tool word matched,
+  // so "kal 9 baje yaad dilana" gets a lean, right catalogue instead of the
+  // whole one (the ~26 s path in the header). Each names its tools outright.
+  {
+    strong: true,
+    rx: /\bplan\b.*\b(my|the)?\s*(day|today|morning|afternoon|evening)\b|\bre-?plan\b|\b(aaj|din|kal) ka plan\b|\bplan (banao|bana do|karo)\b|\bspend (my )?(day|today)\b|\bwhat should i (work on|do) (today|now|next)\b|\bfind (some )?time\b|\bfit (in|it in)\b|\bmake time\b/i,
+    tools: ["plan_day", "show_schedule", "list_calendar_events", "find_meeting_slots"],
+  },
+  {
+    strong: true,
+    rx: /\byaad\b|\bdila(na|o|dena|de)\b|\b\d{1,2}(:\d{2})?\s*baje\b/i,
+    tools: ["create_reminder", "list_reminders", "schedule_task", "set_alarm"],
+  },
+  {
+    strong: true,
+    rx: /\bmeetings?\b|\bmilna\b|\bmilne\b|\bmulaqat\b|\bappointments?\b|\b(free|available) (slot|time)s?\b|\bwhen am i free\b|\bslots?\b|\btime nikalo\b/i,
+    tools: ["list_calendar_events", "create_calendar_event", "update_calendar_event", "show_schedule", "find_meeting_slots"],
+  },
+  {
+    strong: true,
+    rx: /\be-?mails?\b|\binbox\b|\bmail (bhejo|bhej do|karo|padho)\b|\bneeds? (my )?(a )?repl(y|ies)\b|\b(hasn'?t|haven'?t|not) (replied|answered|got back)\b|\bfollow[- ]?ups?\b|\bwaiting on\b/i,
+    tools: ["email_read", "email_reply", "email_send", "inbox_triage"],
+  },
+  {
+    strong: true,
+    rx: /\b(my|this|the|last) week\b.*\b(go|went|review|done|slipped|did)\b|\bweekly review\b|\bweek in review\b|\bplan my week\b|\bhow was my week\b|\bhafte ka hisaab\b/i,
+    tools: ["week_review", "list_my_commitments"],
+  },
+  {
+    strong: true,
+    rx: /\b(call|phone|fone) (kar|karo|lagao|laga do|milao)\b/i,
+    tools: ["place_phone_call", "phone_calls"],
+  },
 ];
+/** Tools named by a STRONG pin: enough on their own to trust a trim. */
+function strongPinsFor(text, live) {
+  const t = String(text || "");
+  return PINS.filter((p) => p.strong && p.rx.test(t)).flatMap((p) => p.tools).filter((n) => live.has(n));
+}
+
 function pinnedFor(text, live) {
   const t = String(text || "");
   return PINS.filter((p) => p.rx.test(t)).flatMap((p) => p.tools).filter((n) => live.has(n));

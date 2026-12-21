@@ -9422,6 +9422,15 @@ function registerBuiltins() {
   // "Play my morning" and meeting prep (2026-09-30): play_daily_brief and
   // prepare_meeting — src/meetings/tools.js.
   require("../meetings/tools").registerBriefMeetingTools(registry);
+
+  // "Plan my day" by voice (2026-12-21): plan_day — src/workspace/tools.js.
+  require("../workspace/tools").registerWorkspaceTools(registry);
+
+  // "What needs my reply" (2026-12-21): inbox_triage — src/inbox/tools.js.
+  require("../inbox/tools").registerInboxTools(registry);
+
+  // "How was my week" (2026-12-21): week_review — src/proactive/weekReview.js.
+  require("../proactive/weekReview").registerWeekReviewTool(registry);
 }
 
 /** "in 2 hours", "tomorrow", "on Friday" — spoken, not ISO. */

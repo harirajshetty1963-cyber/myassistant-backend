@@ -506,6 +506,8 @@ app.use("/clinic", appAuth, paidUploadLimit, require("./clinic/routes"));
 // WORKSPACE — the dashboard for every profession without a Pro workspace
 // (engineers, teachers, CAs, students…): packs, routines, the day plan.
 app.use("/workspace", appAuth, require("./workspace/routes"));
+// Inbox triage: needs reply / FYI / waiting on (2026-12-21).
+app.use("/inbox", appAuth, require("./inbox/routes"));
 // CONNECT — talk live to a contact's own assistant (their name, voice and
 // photo): messages, urgent alerts, free/busy and appointments.
 app.use("/connect", appAuth, perUserLimit, require("./connect/routes"));
