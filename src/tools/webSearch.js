@@ -320,7 +320,7 @@ async function deepRead(results, { max = 5, keep = 2, timeoutMs = 8000, kind } =
   const picks = (results || []).filter((r) => /^https?:\/\//i.test(r.url || "")).slice(0, max);
   const pages = await Promise.all(picks.map(async (r) => {
     try {
-      const resp = await safeFetch(r.url, { headers: { "user-agent": "MyAssistant/1.0 (+https://hariassistant.tech)", accept: "text/html" } }, { timeoutMs });
+      const resp = await safeFetch(r.url, { headers: { "user-agent": "MyAssistant/1.0 (+https://myassistantapp.tech)", accept: "text/html" } }, { timeoutMs });
       if (!resp.ok) return null;
       const type = String(resp.headers.get("content-type") || "");
       if (!/text\/html|application\/xhtml/i.test(type)) return null;

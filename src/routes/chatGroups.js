@@ -110,7 +110,7 @@ router.get("/invite", async (req, res) => {
     text:
       (first ? `${first} is using ` : "I'm using ") +
       "My Assistant — it takes calls, reminders and messages off your " +
-      "plate. Get it here: https://hariassistant.tech",
+      "plate. Get it here: https://myassistantapp.tech",
   });
 });
 

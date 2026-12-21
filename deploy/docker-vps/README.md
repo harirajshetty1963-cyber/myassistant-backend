@@ -1,10 +1,9 @@
 # Production VPS — api.myassistantapp.tech
 
 **Production since 2026-11-14.** The app's default server and the GitHub
-deploy both point here. (The old shared host, `myassistant.wishme.today`,
-is retired and no longer deployed to.)
+deploy both point here.
 
-- Host: `200.97.184.110` (Hostinger KVM 1, Mumbai, Ubuntu; since 2026-12-10). The old server (`189.72.146.77`) and its `backend.envisionsit.in` address are retired (2026-12-21).
+- Host: `200.97.184.110` (Hostinger KVM 1, Mumbai, Ubuntu; since 2026-12-10).
 - Domains: `api.myassistantapp.tech` (the app), `myassistantapp.tech` (website). Caddy gets the HTTPS certificates.
 - Everything lives in `/opt/myassistant/`
 

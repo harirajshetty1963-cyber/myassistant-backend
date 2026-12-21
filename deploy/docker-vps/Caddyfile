@@ -21,11 +21,6 @@ api.myassistantapp.tech {
 	}
 }
 
-# The WishMe app shares this VPS (its own compose project); unchanged.
-189-72-146-77.sslip.io {
-	reverse_proxy wishme-api-1:3000
-}
-
 # Plain HTTP: only /health answers (load-balancer style probes); everything
 # else goes to HTTPS, so passwords, tokens and the admin key never travel
 # in clear. 308 keeps a POST a POST.

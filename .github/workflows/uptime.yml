@@ -17,8 +17,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 3
     steps:
-      # The production address. The old backend.envisionsit.in is retired
-      # (2026-12-21) and no longer checked.
+      # The production address the app uses.
       - name: /health/ready answers on every address the apps use
         run: |
           bad=0

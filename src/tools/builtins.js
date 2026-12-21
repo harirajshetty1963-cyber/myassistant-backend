@@ -84,7 +84,7 @@ async function reverseGeocode(lat, lng) {
       {
         signal: AbortSignal.timeout(6000),
         headers: {
-          "User-Agent": "HariAssistant/1.0 (+https://hariassistant.tech)",
+          "User-Agent": "MyAssistant/1.0 (+https://myassistantapp.tech)",
           "Accept-Language": "en",
         },
       }
@@ -6878,7 +6878,7 @@ function registerBuiltins() {
         // server's own network (SSRF) — see services/safeFetch.js.
         const r = await safeFetch(url, {
           headers: {
-            "user-agent": "MyAssistant/1.0 (+https://hariassistant.tech)",
+            "user-agent": "MyAssistant/1.0 (+https://myassistantapp.tech)",
             accept: "text/html,application/xhtml+xml",
           },
         }, { timeoutMs: 20000 });

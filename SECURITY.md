@@ -50,39 +50,37 @@ Do these in order. Each one closes a hole that code cannot.
    - **hard monthly budget** + email alerts at 50 % / 80 %;
    - put the new key in `/opt/myassistant/.env` (`OPENAI_API_KEY`) and
      `docker compose up -d backend`.
-2. **Retire the old host** `myassistant.wishme.today`: it probably still holds
-   the old key and runs build 206. Ask the host to shut it down.
-3. **Rotate every secret that lived on either server or in CI**: `ADMIN_KEY`,
+2. **Rotate every secret that lived on a server or in CI**: `ADMIN_KEY`,
    `JWT_SECRET` (signs every user out once), `BOLNA_API_KEY` (also changes the
    Bolna webhook URL secret — update the agent's webhook), Firebase service
    account, `VPS_SSH_KEY`, the Postgres password in `pg.env`.
-4. **Revoke keys exposed in public git history** (found by gitleaks, baselined
+3. **Revoke keys exposed in public git history** (found by gitleaks, baselined
    in `.gitleaksignore` as ROTATE): the old free-astrology API key
    (`src/services/tools/astrology.js`, commit `0dec36d`) and the Simli API key
    (app repo `lib/core/config.dart`, commit `4c3062b`). Deleting them from
    git does not un-leak them.
-5. **GitHub → Settings → Environments → `production`**: required reviewer =
+4. **GitHub → Settings → Environments → `production`**: required reviewer =
    owner, deployment branches = `hardening` only; move `VPS_SSH_KEY` and
    `VPS_KNOWN_HOSTS` from repo secrets into this environment. Do the same in
    the app repo for `UPDATE_ADMIN_KEY`, keystores and `FIREBASE_SERVICE_ACCOUNT`.
    Until then any branch's workflow can read them. Then review past Actions
    runs on non-`hardening` branches for anything that printed or sent secrets.
-6. **Firebase App Check**: revoke the debug token that ships in the public APK
+5. **Firebase App Check**: revoke the debug token that ships in the public APK
    (`APP_CHECK_DEBUG_TOKEN`) and use Play Integrity; set a GCP budget alert on
    the Firebase project (Gemini via Firebase AI Logic is billed there, outside
    this server's meter).
-7. **`ALLOW_DEV_PHONE_VERIFY=true`** lets any account claim any unregistered
+6. **`ALLOW_DEV_PHONE_VERIFY=true`** lets any account claim any unregistered
    number (messages addressed to that number then reach the claimant). Either
    set it to `false` (call-code verification covers India) or list the testers
    in `DEV_PHONE_VERIFY_USERS`. Mirror the change in `deploy/docker-vps/production.flags`.
-8. **Copy the new `Caddyfile` and `deploy.sh`** to `/opt/myassistant/` (the
+7. **Copy the new `Caddyfile` and `deploy.sh`** to `/opt/myassistant/` (the
    deploy does not update them), then `docker compose restart caddy`. Then
    `chown root:1000 firebase-adminsdk.json && chmod 640 firebase-adminsdk.json`.
-9. **Host hardening** (189.72.146.77): SSH keys only (`PasswordAuthentication
+8. **Host hardening** (200.97.184.110): SSH keys only (`PasswordAuthentication
    no`, `PermitRootLogin prohibit-password`), `ufw` allowing 22/80/443 only,
    `unattended-upgrades`, fail2ban for sshd; keep off-host copies of
    `backups/` (they are on the same disk as the database).
-10. **App signing**: production in-app updates are signed with the shared team
+9. **App signing**: production in-app updates are signed with the shared team
     debug keystore that all developers hold. Plan a dedicated release key held
     only by the owner (APK Signature Scheme v3 rotation keeps installs updating).
 

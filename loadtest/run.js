@@ -30,7 +30,7 @@ const CONNECTIONS = Number(process.env.LT_CONNECTIONS) || 50;
 const DURATION = Number(process.env.LT_DURATION) || 20;
 const ONLY = (process.env.LT_SCENARIOS || "").split(",").map((s) => s.trim()).filter(Boolean);
 
-if (/myassistantapp\.tech|envisionsit|wishme/.test(URL_)) {
+if (/myassistantapp\.tech/.test(URL_)) {
   console.error("Refusing to load-test a production host.");
   process.exit(2);
 }
