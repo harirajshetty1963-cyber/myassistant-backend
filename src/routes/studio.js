@@ -301,6 +301,10 @@ router.post(
       }
 
       if (!(await requireConsent(id, res))) return;
+      // Pictures need credits once the wallet is enforced (owner,
+      // 2026-12-21). The onboarding headshot above stays free.
+      const may = await require("../billing/service").allowed(id, "image").catch(() => ({ ok: true }));
+      if (!may.ok) return res.status(402).json({ error: may.message, code: may.code });
 
       const out = await run.runRecipe(id, {
         recipeId: req.body.recipe,

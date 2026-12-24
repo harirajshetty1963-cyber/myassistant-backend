@@ -1040,6 +1040,12 @@ async function start({ userId, userName, toNumber, contactName, task, lang, self
     throw { code: "failed", reason: "caller_rejected",
       message: "Please verify your phone number before the assistant places calls for you." };
   }
+  // An AI call needs credits once the wallet is enforced (owner,
+  // 2026-12-21). A wallet error never blocks a call.
+  if (userId && !system) {
+    const may = await require("../billing/service").allowed(userId, "call").catch(() => ({ ok: true }));
+    if (!may.ok) throw { code: "failed", reason: "caller_rejected", message: may.message };
+  }
   const quotaKey = system ? `sys:${userId}` : userId;
   const limit = system ? cfg().systemDailyLimit : cfg().dailyLimit;
   // A person on an unlimited plan (ops/budget.js uncapped) is still counted
@@ -1131,6 +1137,8 @@ async function start({ userId, userName, toNumber, contactName, task, lang, self
     rec.providerRef = await placeByProvider(rec);
   } catch (e) {
     if (userId) refundDaily(quotaKey);
+    // The shared count too, or a failing provider uses up everyone's calls.
+    refundDaily("global");
     const reason = noteProviderFailure(e);
     rec.state = "failed";
     rec.result = `I couldn't start the call to ${contactName} just now — the calling service ` +

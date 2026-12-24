@@ -8,10 +8,13 @@
  */
 const router = require("express").Router();
 const rateLimit = require("express-rate-limit");
+const { rateKey } = require("../infra/rateKey");
 const { triage } = require("./triage");
 
 // A forced refresh is a model call: a few a minute is plenty for a person.
-const limit = rateLimit({ windowMs: 60_000, max: 6, standardHeaders: true, legacyHeaders: false });
+// Per person, not per address: a mobile network puts many people on one.
+const limit = rateLimit({ windowMs: 60_000, max: 6, standardHeaders: true, legacyHeaders: false,
+  keyGenerator: rateKey });
 
 router.get("/triage", limit, async (req, res) => {
   const id = Number(req.user?.sub);

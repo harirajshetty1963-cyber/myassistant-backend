@@ -4825,6 +4825,9 @@ function registerBuiltins() {
       if (!ctx.userId) return { ok: false, error: "not signed in" };
       const prompt = String(args.prompt || "").trim().slice(0, 1400);
       if (!prompt) return { ok: false, error: "describe what to draw" };
+      // Pictures need credits once the wallet is enforced (owner, 2026-12-21).
+      const may = await require("../billing/service").allowed(ctx.userId, "image").catch(() => ({ ok: true }));
+      if (!may.ok) return { ok: false, error: may.message };
       try {
         const { generateImage } = require("../services/imagegen");
         // enhance: a short prompt-writer pass (skipped when the prompt is
@@ -4933,6 +4936,8 @@ function registerBuiltins() {
       if (!ctx.userId) return { ok: false, error: "not signed in" };
       const prompt = String(args.prompt || "").trim().slice(0, 1400);
       if (!prompt) return { ok: false, error: "describe the video" };
+      const may = await require("../billing/service").allowed(ctx.userId, "image").catch(() => ({ ok: true }));
+      if (!may.ok) return { ok: false, error: may.message };
       try {
         await require("../infra/jobs").enqueue(
           "generate_video",

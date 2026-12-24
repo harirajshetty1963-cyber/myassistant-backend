@@ -243,6 +243,77 @@ function env(set) { for (const k of ENV) delete process.env[k]; Object.assign(pr
     assert.strictEqual((await service.ordersFor(u))[0].status, "expired");
   });
 
+  await test("a delivery that failed after the claim is finished by the next one, once", async () => {
+    const u = await mk("halfway");
+    const calls = [];
+    await service.buy(u, "pack_1000", { fetchImpl: fakeGateway(calls) });
+    const before = (await service.balance(u)).pack;
+    const real = store.addPack;
+    store.addPack = async () => { throw new Error("database went away"); };
+    try { await assert.rejects(service.onWebhook(paidEvent(calls[0].id, 9900)), /went away/); }
+    finally { store.addPack = real; }
+    assert.strictEqual((await service.balance(u)).pack, before);
+    assert.strictEqual((await service.onWebhook(paidEvent(calls[0].id, 9900))).credited, true);
+    assert.strictEqual((await service.onWebhook(paidEvent(calls[0].id, 9900))).repeat, true);
+    assert.strictEqual((await service.balance(u)).pack, before + 1000);
+  });
+
+  await test("the webhook answers 500 when the credits could not be added, so the gateway sends it again", async () => {
+    const crypto = require("crypto");
+    const express = require("express");
+    const u = await mk("hook");
+    const calls = [];
+    await service.buy(u, "pack_1000", { fetchImpl: fakeGateway(calls) });
+    const before = (await service.balance(u)).pack;
+    const app = express();
+    app.use(express.json({ verify: (req, _res, buf) => { req.rawBody = buf; } }));
+    app.use("/payments", require("../src/payments/routes").webhooks);
+    const srv = await new Promise((ok) => { const s = app.listen(0, "127.0.0.1", () => ok(s)); });
+    const body = JSON.stringify(paidEvent(calls[0].id, 9900));
+    const sig = crypto.createHmac("sha256", process.env.RAZORPAY_WEBHOOK_SECRET).update(body).digest("hex");
+    const send = () => fetch(`http://127.0.0.1:${srv.address().port}/payments/webhook`, {
+      method: "POST", headers: { "content-type": "application/json", "x-razorpay-signature": sig }, body });
+    const real = store.addPack;
+    try {
+      store.addPack = async () => { throw new Error("database went away"); };
+      assert.strictEqual((await send()).status, 500);
+      store.addPack = real;
+      assert.strictEqual((await send()).status, 200);
+    } finally { store.addPack = real; srv.close(); }
+    assert.strictEqual((await service.balance(u)).pack, before + 1000);
+  });
+
+  await test("a pack changed or removed while the payment page is open: the buyer gets what they bought", async () => {
+    const u = await mk("repriced");
+    const calls = [];
+    await service.buy(u, "pack_1000", { fetchImpl: fakeGateway(calls) });
+    const before = (await service.balance(u)).pack;
+    await store.setSetting("packs", [{ id: "pack_other", credits: 1, pricePaise: 100 }]);
+    try { assert.strictEqual((await service.onWebhook(paidEvent(calls[0].id, 9900))).credited, true); }
+    finally { await store.setSetting("packs", service.DEFAULTS.packs); }
+    assert.strictEqual((await service.balance(u)).pack, before + 1000);
+  });
+
+  await test("gifted credits unlock HD voice but do not lift the spend caps; bought ones and the owner's do", async () => {
+    const budget = require("../src/ops/budget");
+    const u = await mk("gifted");
+    await store.addPack(u, 50, { what: "Welcome credits", ref: `gift-${u}` });
+    assert.strictEqual(await service.hasPaidCredits(u), true);
+    budget._reset();
+    assert.strictEqual(await budget.uncapped(u), false);
+    const buyer = await mk("bought");
+    const calls = [];
+    await service.buy(buyer, "pack_1000", { fetchImpl: fakeGateway(calls) });
+    await service.onWebhook(paidEvent(calls[0].id, 9900));
+    assert.strictEqual(await budget.uncapped(buyer), true);
+    const pilot = await mk("ownergift");
+    await service.grant(pilot, { credits: 100 });
+    assert.strictEqual(await budget.uncapped(pilot), true);
+    await store.spend(pilot, 1e6, { what: "used" });
+    budget._reset();
+    assert.strictEqual(await budget.uncapped(pilot), false, "nothing left, nothing lifted");
+  });
+
   const refundEvent = (payId, amount, id, status = "processed", ev = "refund.processed") => ({
     event: ev, payload: { refund: { entity: { id, payment_id: payId, amount, status } } } });
 
@@ -438,6 +509,10 @@ function env(set) { for (const k of ENV) delete process.env[k]; Object.assign(pr
     const a = await mk("f1"); const b = await mk("f2");
     assert.strictEqual((await growth.redeem(a, await growth.codeFor(host))).referrerPaid, true);
     assert.strictEqual((await growth.redeem(b, await growth.codeFor(host))).referrerPaid, false);
+    // Deleting the first friend's account does not free a place.
+    await db.run("DELETE FROM referrals WHERE referred_id = $1", [a]);
+    const again = await mk("f3");
+    assert.strictEqual((await growth.redeem(again, await growth.codeFor(host))).referrerPaid, false);
     assert.strictEqual((await service.summary(b)).credits.pack, 550, "the friend still gets theirs (and the welcome 50, given when the wallet is first read)");
     await store.setSetting("growth", { streakStep: 0 });
   });

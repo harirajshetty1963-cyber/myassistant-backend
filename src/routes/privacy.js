@@ -321,7 +321,8 @@ const USER_COLUMNS = ["user_id", "from_user_id", "owner_id", "created_by",
 const KV_EXACT = ["call_analysis"]; // call_analysis:<uid>
 // momentum:<uid>:<day> is a nudge already sent; momentum:<uid>:earned the
 // milestones reached.
-const KV_PREFIX = ["brief", "morning", "pdate", "momentum"]; // <name>:<uid>:…
+const KV_PREFIX = ["brief", "morning", "pdate", "momentum",
+  "notice:plan-end", "notice:low", "notice:winback"]; // <name>:<uid>:…
 
 /**
  * Quotes a table or column name. Every name here comes from the lists above,
@@ -527,6 +528,8 @@ async function deleteUserEverywhere(userId, { reason = "" } = {}) {
     console.error("erase: cashback payouts not settled:", e.message));
   // The one in-process cache keyed by user: their shortcut names.
   try { require("../shortcuts/match").forgetUser(uid); } catch (_) {}
+  // And the sorted inbox: subjects and first lines of their mail.
+  try { require("../services/email").clearInboxCache(uid); } catch (_) {}
 
   // 2) Every row, one transaction.
   let recordingFiles = [];

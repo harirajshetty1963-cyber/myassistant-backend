@@ -30,23 +30,26 @@ webhooks.post("/webhook", async (req, res) => {
     return res.status(400).json({ error: "invalid signature" });
   }
 
-  // Acknowledge FAST. Razorpay retries on a slow or failed response, and a
-  // retried webhook applied twice is a duplicate notification; the update
-  // itself is idempotent (it only fires on a real status change).
-  res.json({ ok: true });
-
+  // THE WORK FIRST, THEN THE ANSWER (2026-12-24). It used to answer 200
+  // before doing anything, so a database error or a restart in that moment
+  // lost the payment for good: Razorpay resends only what was not accepted.
+  // Every step is safe to repeat (one ledger reference per order and refund;
+  // a request turns "paid" once), so a failure answers 500 and is resent.
   try {
     const wallet = await require("../billing/service").onWebhook(req.body || {});
-    if (wallet) return; // a recharge of ours: credited (or refused) there
+    if (wallet) return res.json({ ok: true }); // a recharge of ours: credited (or refused) there
     const row = await payments.applyWebhook(req.body || {});
     if (row) await payments.notifyPaid(row);
     // A paid link that settles an invoice marks it paid + records it in
     // the client's ledger (src/pro/store.js; idempotent on retries).
     if (row && row.status === "paid") {
-      await require("../pro/store").onPaymentPaid(row).catch(() => {});
+      await require("../pro/store").onPaymentPaid(row).catch((e) =>
+        console.error("payment webhook: invoice not settled:", e.message || e));
     }
+    res.json({ ok: true });
   } catch (e) {
     console.error("payment webhook error:", e.message || e);
+    res.status(500).json({ error: "not processed" });
   }
 });
 
