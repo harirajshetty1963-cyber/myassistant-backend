@@ -13,6 +13,7 @@ process.env.TZ = "UTC";
 process.env.JWT_SECRET = "app-fixtures-not-a-real-secret";
 process.env.MCP_SECRET_KEY = "app-fixtures-box-key";
 process.env.NODE_ENV = "test";
+process.env.CREDITS = "enforce"; // the wallet, as it will be sold
 if (!/localhost|127\.0\.0\.1/.test(process.env.DATABASE_URL || "")) {
   console.error("DATABASE_URL must name a local, throwaway database");
   process.exit(1);
@@ -67,6 +68,10 @@ const NAMES = ["Venkataraghavan Subramaniam", "Priya S", "Mohammed Abdul Rahman 
   const base = `http://127.0.0.1:${server.address().port}`;
 
   const now = Date.now();
+  const friend = await db.createUser({ email: `friend-${now}@fixtures.test`, name: NAMES[0], gender: "male" });
+  const FRIEND_PHONE = "+919845012345";
+  await db.run("UPDATE users SET phone_number=NULL WHERE phone_number=$1", [FRIEND_PHONE]);
+  await db.run("UPDATE users SET phone_number=$2, phone_verified_at=$3 WHERE id=$1", [friend.id, FRIEND_PHONE, now]);
   const answers = {};
   const troubles = [];
   for (const [persona, profession] of [["doctor", "Doctor"], ["advocate", "Advocate"], ["business", "Business owner"]]) {
@@ -122,11 +127,27 @@ const NAMES = ["Venkataraghavan Subramaniam", "Priya S", "Mohammed Abdul Rahman 
     const group = await ask("POST", "/chat/groups", { name: "Subramaniam family and friends, Chennai", title: "Subramaniam family and friends, Chennai", members: [] });
     const gid = group.json?.group?.id || group.json?.id;
 
+    for (const [i, text] of ["Send the revised quotation for the rooftop solar plant to Siddiqui Brothers", "Call Lakshmi back about the scan", "Return the borrowed stethoscope"].entries()) {
+      await step("promise", () => db.run(
+        `INSERT INTO commitments (user_id, text, owed_to, due_at, status, source, quote, created_at, updated_at)
+         VALUES ($1,$2,$3,$4,'open','conversation','',$5,$5)`, [u.id, text, NAMES[i], i === 2 ? null : now + (i * 2 - 1) * DAY, now]));
+    }
+    await ask("POST", "/contacts/sync", { contacts: [{ name: NAMES[0], phone: FRIEND_PHONE }, { name: NAMES[4], phone: "+919000000015" }] });
+    const mine = (await db.one("SELECT phone_number FROM users WHERE id=$1", [u.id])).phone_number;
+    for (const [from, to, text, ago] of [
+      [friend.id, mine, "Could we move tomorrow's meeting to half past four? The auditor is running late.", 3 * HOUR],
+      [u.id, FRIEND_PHONE, "Yes, half past four works. Please bring the signed copies.", 2 * HOUR],
+      [friend.id, mine, "https://www.example.com/a/very/long/link/that/has/no/spaces/in/it/at/all/0123456789012345678901234567890123456789", HOUR],
+    ]) {
+      await step("message", () => db.run(
+        "INSERT INTO agent_messages (from_user_id, to_phone_number, message, created_at) VALUES ($1,$2,$3,$4)", [from, to, text, now - ago]));
+    }
+    if (gid) await ask("POST", `/chat/groups/${gid}/send`, { text: "Dinner is at eight on Saturday. Please confirm who is coming." });
     const month = new Date(now).toISOString().slice(0, 7).split("-").map(Number);
     const out = {};
     for (const [as, path] of [
       ["/avatar-profile"], ["/brief"], ["/brief/calendar", `/brief/calendar?y=${month[0]}&m=${month[1]}`], ["/calls/analysis"], ["/calls/recent"],
-      ["/cashback"], ["/chat/directory"], ["/chat/groups"], ["/chat/groups/1", `/chat/groups/${gid}`], ["/chat/threads"], ["/chat/invite"],
+      ["/cashback"], ["/chat/directory"], ["/chat/groups"], ["/chat/groups/1", `/chat/groups/${gid}`], ["/chat/threads"], ["/chat/thread/+919845012345", "/chat/thread/%2B919845012345"], ["/chat/invite"],
       ["/clinic/appointments/upcoming", "/clinic/appointments/upcoming?days=30"], ["/clinic/appointments"], ["/clinic/dues"], ["/clinic/followups"],
       ["/clinic/cases"], ["/clinic/cases/1", kase && `/clinic/cases/${kase.id}`], ["/clinic/invoices", "/clinic/invoices?kind=invoice"], ["/shortcuts"], ["/studio"], ["/privacy/prefs"],
       ["/tools/calendar/extras", `/tools/calendar/extras?from=${new Date(now).toISOString().slice(0, 10)}&to=${new Date(now + 60 * DAY).toISOString().slice(0, 10)}`], ["/clinic/leads"],
@@ -144,6 +165,7 @@ const NAMES = ["Venkataraghavan Subramaniam", "Priya S", "Mohammed Abdul Rahman 
   }
   fs.writeFileSync(process.argv[2], JSON.stringify({ madeAt: now, answers }, null, 1) + "\n");
   console.log(Object.entries(answers).map(([k, v]) => `${k}: ${Object.keys(v).length} answers`).join(", "));
-  for (const t of troubles) console.log("!", t);
+  // Addresses kept for some professions are meant to refuse the others.
+  for (const t of troubles.filter((x) => !x.includes("persona_required"))) console.log("!", t);
   process.exit(0);
 })().catch((e) => { console.error(e); process.exit(1); });
