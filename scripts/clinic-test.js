@@ -375,4 +375,6 @@ async function runGate(sub, personaValue) {
   });
 
   console.log(`\n${passed} passed${process.exitCode ? ", some FAILED" : ""}`);
+  // Idle connections would keep the finished script waiting 30 s.
+  await require("../src/db").close();
 })();

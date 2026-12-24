@@ -260,4 +260,6 @@ engine._setIndex(engine.buildIndex(entries));
   });
 
   console.log(`\n${passed} passed${process.exitCode ? " — with failures above" : ""}\n`);
+  // Idle connections would keep the finished script waiting 30 s.
+  await require("../src/db").close();
 })();

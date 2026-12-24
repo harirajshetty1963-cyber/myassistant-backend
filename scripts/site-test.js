@@ -123,4 +123,6 @@ function get(port, p) {
 
   server.close();
   console.log(`\n${passed} passed${process.exitCode ? ", some FAILED" : ""}\n`);
+  // Idle connections would keep the finished script waiting 30 s.
+  await require("../src/db").close();
 })();

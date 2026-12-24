@@ -51,6 +51,8 @@ const status = async (id) => (await db.query("SELECT status FROM jobs WHERE id=$
       const call = await jobs.enqueue("reminder_call", { n: 1 });
       for (let i = 0; i < 60 && !placed.length; i++) await wait(50);
       assert.deepStrictEqual(placed, [1]);
+      // Placed first, recorded a moment later.
+      for (let i = 0; i < 60 && (await status(call)) === "running"; i++) await wait(50);
       assert.strictEqual(await status(call), "done");
       assert.strictEqual(await status(slow), "running", "and the slow job is still running");
     } finally {

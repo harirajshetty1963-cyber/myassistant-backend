@@ -55,6 +55,8 @@ async function run() {
     `\n${passed}/${queue.filter((q) => q.fn).length} passed` +
       `${process.exitCode ? " — with failures above" : ""}\n`
   );
+  // Idle connections would keep the finished script waiting 30 s.
+  await require("../src/db").close();
 }
 
 section("deep links");
