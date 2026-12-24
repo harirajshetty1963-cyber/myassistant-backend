@@ -1020,7 +1020,11 @@ let analysisReply = () => "{}";
       assert.strictEqual((await api("GET", `/agent-call/${callId}`)).json.state, "in_progress");
       await webhook({ id: execId, status: "completed", conversation_duration: 22, summary: null,
         transcript: "assistant: Hello sir, I'm calling for Dhanush. He will be ten minutes late.\nuser: Okay, no problem, I'll wait." });
-      const st = (await api("GET", `/agent-call/${callId}`)).json;
+      // "summarizing" comes first, while the outcome is read.
+      const st = await waitFor(async () => {
+        const j = (await api("GET", `/agent-call/${callId}`)).json;
+        return j.state === "summarizing" ? null : j;
+      }, 3000, "the call to settle");
       assert.strictEqual(st.state, "completed");
       assert.strictEqual(st.result, 'I spoke with Ravi Kumar. They said: "Okay, no problem, I\'ll wait."');
       assert.match(st.answer, /user: Okay, no problem/);
