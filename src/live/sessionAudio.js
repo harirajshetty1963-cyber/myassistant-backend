@@ -28,6 +28,7 @@ const HEADER = 44;
 /** One conversation's file stops growing here (about 75 min at 16 kHz). */
 const MAX_FILE_BYTES = 300 * 1024 * 1024;
 /** One piece's audio (a 30 s piece at 24 kHz stereo is 2.9 MB). */
+const MAX_GAP_MS = 15 * 60_000;
 const MAX_PIECE_BYTES = 8 * 1024 * 1024;
 
 let migrated = null;
@@ -138,7 +139,10 @@ async function savePiece(userId, { tapeId, piece, offsetMs, startedAt, rate, pcm
     // The piece goes at its own place: a frame is 4 bytes, so the offset is
     // rounded to whole frames.
     const pos = HEADER + Math.round(off * r / 1000) * 4;
-    let size = HEADER;
+    let size = (await fs.promises.stat(row.file)).size;
+    // Pieces arrive out of order, but never far past what is there: a wrong
+    // offset would make a file of hours of silence (2026-12-24).
+    if (pos > size + MAX_GAP_MS * r / 1000 * 4) throw new Error("offset too far ahead");
     if (pos + audio.length <= MAX_FILE_BYTES && audio.length) {
       const fh = await fs.promises.open(row.file, "r+");
       try {
@@ -148,8 +152,6 @@ async function savePiece(userId, { tapeId, piece, offsetMs, startedAt, rate, pcm
       } finally {
         await fh.close();
       }
-    } else {
-      size = (await fs.promises.stat(row.file)).size;
     }
     const evs = cleanEvents(events, n);
     await run(

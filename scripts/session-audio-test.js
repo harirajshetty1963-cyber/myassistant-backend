@@ -73,6 +73,7 @@ process.env.LIVE_RECORD_DIR = process.env.LIVE_RECORD_DIR ||
     assert.strictEqual(words[1].cut_cause, "voice: mic 0.21 > bar 0.12");
     ok("the transcript comes back with each cut-off's cause");
 
+    await assert.rejects(sessionAudio.savePiece(uid, { tapeId, piece: 2, offsetMs: 3600_000, rate: 16000, pcm: stereo(1, 1, 1) }), /too far ahead/);
     await assert.rejects(sessionAudio.savePiece(uid, { tapeId, piece: 2, offsetMs: 4000, rate: 24000, pcm: stereo(1, 1, 1) }));
     await assert.rejects(sessionAudio.savePiece(uid, { tapeId, piece: 2, offsetMs: 4000, rate: 16000, pcm: Buffer.alloc(6) }));
     ok("a changed rate or a broken frame is refused");

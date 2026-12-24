@@ -700,6 +700,8 @@ async function sweep() {
     require("./weeklyReport").sweep(),
     // Plan ending, credits running low, and win-back after a quiet spell.
     require("../billing/notices").sweep(),
+    // Google Play refunds and chargebacks: the credits go back too.
+    require("../billing/play").sweepVoided().catch((e) => console.warn("wallet: play refunds not checked:", e.message)),
   ]);
   // One name per sweep, in order — it used to unpack six results into four
   // names, so "briefs" logged the recall count and "fares" the meetings.

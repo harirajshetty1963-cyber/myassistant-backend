@@ -1895,6 +1895,7 @@ const FEEDBACK_KIND = {
   // service rejecting our caller number.
   alert: ["Alert", "danger"],
   bug: ["Bug", "danger"],
+  ai_content: ["AI Content Report", "bad"],
   complaint: ["Complaint", "warn"],
   feature: ["Feature request", "accent"],
   improvement: ["Improvement", "neutral"],

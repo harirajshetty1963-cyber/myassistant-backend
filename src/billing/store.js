@@ -199,14 +199,15 @@ async function claimPaid(providerId, paymentId) {
     [String(providerId), String(paymentId || ""), Date.now()]);
 }
 /** A Google Play purchase, recorded as paid exactly once (null if it already was). */
-async function claimPlayOrder({ userId, sku, amountPaise, token, orderId }) {
+async function claimPlayOrder({ userId, sku, amountPaise, token, orderId, item = {} }) {
   await migrate();
   const t = Date.now();
   return one(
-    `INSERT INTO wallet_orders (user_id, sku, amount_paise, provider, provider_id, payment_id, status, created_at, paid_at)
-     VALUES ($1,$2,$3,'play',$4,$5,'paid',$6,$6)
+    `INSERT INTO wallet_orders (user_id, sku, amount_paise, provider, provider_id, payment_id, status, created_at, paid_at, kind, credits, item_name)
+     VALUES ($1,$2,$3,'play',$4,$5,'paid',$6,$6,$7,$8,$9)
      ON CONFLICT (provider, provider_id) WHERE provider_id <> '' DO NOTHING RETURNING *`,
-    [Number(userId), sku, Math.round(amountPaise), String(token), String(orderId || ""), t]);
+    [Number(userId), sku, Math.round(amountPaise), String(token), String(orderId || ""), t,
+      item.kind || null, Math.round(Number(item.credits) || 0) || null, item.name || null]);
 }
 async function orderByToken(provider, token) {
   await migrate();

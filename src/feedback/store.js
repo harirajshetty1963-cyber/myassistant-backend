@@ -9,7 +9,9 @@
  */
 const db = require("../db");
 
-const KINDS = new Set(["bug", "feature", "complaint", "improvement", "praise"]);
+// ai_content: a person reporting something the assistant made (Google Play's
+// AI-Generated Content policy asks for this inside the app).
+const KINDS = new Set(["ai_content", "bug", "feature", "complaint", "improvement", "praise"]);
 const STATUSES = new Set(["new", "seen", "done"]);
 const DAILY_CAP = 30;
 const DAY = 24 * 3600 * 1000;

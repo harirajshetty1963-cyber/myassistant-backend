@@ -530,13 +530,18 @@ async function onRefund(event) {
   const order = await store.orderByPayment(r.payment_id);
   if (!order) return null; // not a wallet payment
   if (event.event === "refund.created" && r.status !== "processed") return { order: Number(order.id), pending: true };
+  return reverse(order, Number(r.amount) || 0, `refund-${r.id}`);
+}
+
+/** Takes back what a refunded order bought, once per [ref]. */
+async function reverse(order, paise, ref) {
   const item = await itemOf(order);
   if (!item) return { order: Number(order.id), reversed: 0 };
   const amount = Number(order.amount_paise) || 1;
-  const refunded = Math.min(amount, Number(r.amount) || 0);
+  const refunded = Math.min(amount, paise);
   const credits = Math.round(item.credits * (refunded / amount));
   const done = await store.reverseOrder(order, {
-    credits, kind: item.kind, paise: refunded, ref: `refund-${r.id}`,
+    credits, kind: item.kind, paise: refunded, ref,
     what: `Refund: ${item.name}`,
   });
   if (done === null) return { order: Number(order.id), repeat: true };
@@ -569,5 +574,5 @@ module.exports = {
   DEFAULTS, mode, table, minutesOf, turnCost, charge, chargeTurn, chargeAction, allowed, balance,
   summary, buy, onWebhook, grant, canSell, notify, BuyError, MODES, skuOf, envPrices,
   manualPlans, manualFor, setManual, clearManualOnPurchase, UNLIMITED, hasPaidCredits, hasBoughtCredits,
-  ordersFor, orderStatus, returnUrl,
+  ordersFor, orderStatus, returnUrl, reverse,
 };

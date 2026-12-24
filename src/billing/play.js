@@ -17,6 +17,10 @@
  * (unique (provider, provider_id) on wallet_orders) and then consumed, so
  * the same pack can be bought again.
  *
+ * A refund or chargeback never reaches us by itself: sweepVoided() asks
+ * Google for voided purchases every few hours and takes the credits back
+ * (2026-12-24), as a Razorpay refund does.
+ *
  * Env:
  *   GOOGLE_PLAY_SERVICE_ACCOUNT  the service account's JSON key (raw JSON or
  *                                base64), with "View financial data" and
@@ -122,7 +126,7 @@ async function redeem(userId, { productId, purchaseToken } = {}, { fetchImpl = f
     throw new PlayError("This purchase belongs to another account.", 409, "account");
   }
 
-  const order = await store.claimPlayOrder({ userId: uid, sku: item.id, amountPaise: item.pricePaise, token: tok, orderId: p.orderId || "" });
+  const order = await store.claimPlayOrder({ userId: uid, sku: item.id, amountPaise: item.pricePaise, token: tok, orderId: p.orderId || "", item });
   if (!order) {
     const prior = await store.orderByToken("play", tok);
     if (prior && Number(prior.user_id) !== uid) throw new PlayError("This purchase belongs to another account.", 409, "account");
@@ -146,4 +150,45 @@ async function redeem(userId, { productId, purchaseToken } = {}, { fetchImpl = f
   return { credited: true, repeat: false, item };
 }
 
-module.exports = { configured, redeem, PlayError, packageName, _reset() { token = { value: "", until: 0 }; } };
+const VOID_EVERY = 6 * 3600_000;
+let sweptAt = 0;
+
+/**
+ * Purchases Google refunded or the buyer's bank reversed in the last 30 days
+ * (the most Google lists): what they bought is taken back, once each.
+ * Returns how many were taken back now.
+ */
+async function sweepVoided({ fetchImpl = fetch, now = Date.now(), force = false } = {}) {
+  if (!configured() || (!force && now - sweptAt < VOID_EVERY)) return 0;
+  sweptAt = now;
+  const service = require("./service");
+  const store = require("./store");
+  if ((await service.mode()) === "off") return 0;
+  let done = 0, page = "";
+  // 100 pages of 1,000: a bound, not a number anyone should reach.
+  for (let i = 0; i < 100; i++) {
+    const at = await accessToken({ fetchImpl, now });
+    const q = new URLSearchParams({ maxResults: "1000", ...(page ? { token: page } : {}) });
+    const r = await fetchImpl(`${API}/${enc(packageName())}/purchases/voidedpurchases?${q}`, {
+      headers: { authorization: `Bearer ${at}` }, signal: AbortSignal.timeout(15_000),
+    });
+    if (!r.ok) {
+      sweptAt = 0; // ask again at the next sweep
+      throw new Error(`voided purchases answered ${r.status}`);
+    }
+    const j = await r.json();
+    for (const v of j.voidedPurchases || []) {
+      const order = await store.orderByToken("play", v.purchaseToken);
+      if (!order) continue; // never credited here
+      const back = await service.reverse(order, Number(order.amount_paise), `play-void-${order.id}`);
+      if (back.repeat) continue;
+      done++;
+      console.log(`wallet: play order ${order.id} voided (reason ${v.voidedReason}), ${back.reversed} credits taken back`);
+    }
+    page = j.tokenPagination?.nextPageToken || "";
+    if (!page) break;
+  }
+  return done;
+}
+
+module.exports = { configured, sweepVoided, redeem, PlayError, packageName, _reset() { token = { value: "", until: 0 }; sweptAt = 0; } };

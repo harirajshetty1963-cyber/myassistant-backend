@@ -646,6 +646,31 @@ function env(set) { for (const k of ENV) delete process.env[k]; Object.assign(pr
       assert.strictEqual(r.credited, true);
       assert.strictEqual((await service.summary(meera)).plan.id, "plus");
     });
+
+    await test("a purchase refunded by Google Play loses its credits, once", async () => {
+      const voided = [{ purchaseToken: "tok-1", orderId: "GPA.1", voidedReason: 1 }, { purchaseToken: "never-ours" }];
+      const second = [{ purchaseToken: "tok-plan", orderId: "GPA.3", voidedReason: 7 }];
+      let calls = 0, up = false;
+      const g = async (url, init) => {
+        const u = String(url);
+        if (!u.includes("/voidedpurchases")) return google(url, init);
+        calls++;
+        if (!up) return new Response("{}", { status: 503 });
+        return new Response(JSON.stringify(u.includes("token=p2") ? { voidedPurchases: second }
+          : { voidedPurchases: voided, tokenPagination: { nextPageToken: "p2" } }), { status: 200 });
+      };
+      const before = (await service.balance(ravi)).total;
+      await assert.rejects(play.sweepVoided({ fetchImpl: g }), /503/);
+      up = true;
+      assert.strictEqual(await play.sweepVoided({ fetchImpl: g }), 2, "a failed check is tried again at once");
+      assert.strictEqual(before - (await service.balance(ravi)).total, 5000);
+      assert.strictEqual((await service.summary(meera)).plan.id, "free");
+      const asked = calls;
+      assert.strictEqual(await play.sweepVoided({ fetchImpl: g }), 0);
+      assert.strictEqual(calls, asked, "Google is asked every six hours, not at every sweep");
+      assert.strictEqual(await play.sweepVoided({ fetchImpl: g, force: true }), 0, "never twice");
+      assert.strictEqual(before - (await service.balance(ravi)).total, 5000);
+    });
     delete process.env.GOOGLE_PLAY_SERVICE_ACCOUNT;
   }
 
