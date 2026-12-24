@@ -52,5 +52,5 @@ service in the docs.
   app only hides screens.
 - `sweep()` results in `src/proactive/scheduler.js` are read by position:
   append new sweeps at the end.
-- Voice tools are registered in `src/tools/builtins.js`.
+- Voice tools live in `src/tools/builtins.<family>.js` and are registered, in order, by `src/tools/builtins.js`.
 - Never set `RIDES_TEST_PROVIDER` or `ORDERS_TEST_PROVIDER` on production.

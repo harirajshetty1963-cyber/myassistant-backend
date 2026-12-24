@@ -2,7 +2,7 @@
 
 "Book a cab from Yeshwanthpur to Majestic" → booked, confirmed, followed to
 the end. Built 2026-11-21. Code: `src/rides/` (service, providers, routes),
-tools `book_ride` / `ride_status` / `cancel_ride` in `src/tools/builtins.js`,
+tools `book_ride` / `ride_status` / `cancel_ride` in `src/tools/builtins.orders.js`,
 app card `lib/features/home/ride_strip.dart`. Tests: `npm run test:rides`.
 
 ## How it works

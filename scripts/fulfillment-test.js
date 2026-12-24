@@ -11,6 +11,10 @@ process.env.DATABASE_URL =
   process.env.DATABASE_URL || "postgres://test:test@localhost:5432/test";
 
 const assert = require("assert");
+
+// The built-in tools, one file per family (src/tools/builtins.*.js).
+const BUILTIN_FILES = require("fs").readdirSync(__dirname + "/../src/tools").filter((f) => /^builtins.*\.js$/.test(f));
+const builtinSource = () => BUILTIN_FILES.map((f) => require("fs").readFileSync(`${__dirname}/../src/tools/${f}`, "utf8")).join("\n");
 const deeplinks = require("../src/fulfillment/deeplinks");
 const youtube = require("../src/fulfillment/youtube");
 // The app half these checks read (./app-root.js: a be-* worktree reads its fl-* twin).
@@ -831,7 +835,7 @@ test("the biggest account matching the name wins", () => {
 });
 
 test("open_app verifies against the live profile, never a remembered name", () => {
-  const src = require("fs").readFileSync(__dirname + "/../src/tools/builtins.js", "utf8");
+  const src = builtinSource();
   assert.match(src, /resolveVerified\(person, args\.app, ctx\)/,
     "the tool must use the verifying resolver");
   const sh = require("fs").readFileSync(__dirname + "/../src/tools/socialHandles.js", "utf8");
@@ -873,7 +877,7 @@ test("nobody is hardcoded — the lookup is built from the name given", () => {
   assert.ok(a.includes("narendramodi"));
   assert.ok(b.includes("someotherperson"));
   assert.ok(!a.some((h) => b.includes(h)), "candidates must come from the name alone");
-  for (const f of ["socialHandles.js", "builtins.js"]) {
+  for (const f of ["socialHandles.js", ...BUILTIN_FILES]) {
     const src = require("fs").readFileSync(__dirname + "/../src/tools/" + f, "utf8");
     assert.doesNotMatch(src, /nehashetty|iamnehashetty/i,
       `${f} must not carry a specific person's handle`);
