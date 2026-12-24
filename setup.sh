@@ -38,7 +38,7 @@ fi
 trap 'rm -f "$MYA_SETUP_COPY"' EXIT
 
 BRANCH="${BRANCH:-production}"
-GH_ORG="https://github.com/harirajshetty1963-cyber"
+GH_ORG="https://github.com/myassistant658-max"
 BACKEND_REPO="myassistant-backend"
 FLUTTER_REPO="myassistant-flutter"
 WORKSPACE="$(dirname "$MYA_SETUP_ORIG")"

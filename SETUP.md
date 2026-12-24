@@ -35,7 +35,7 @@ live branch is `production` (a push to it deploys); see README.md.
 ## 1. Clone
 
 ```bash
-git clone https://github.com/harirajshetty1963-cyber/myassistant-backend.git
+git clone https://github.com/myassistant658-max/myassistant-backend.git
 cd myassistant-backend
 git checkout production
 npm ci
