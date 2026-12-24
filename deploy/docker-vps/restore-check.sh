@@ -11,7 +11,8 @@ set -euo pipefail
 FILE=${1:-$(ls -1t /opt/myassistant/backups/nightly-*.sql.gz | head -1)}
 [ -s "$FILE" ] || { echo "no such dump: $FILE" >&2; exit 1; }
 BOX=restore-check-$$
-trap 'docker rm -f "$BOX" >/dev/null 2>&1 || true' EXIT
+# -v: the copy of everyone's data goes with the container.
+trap 'docker rm -fv "$BOX" >/dev/null 2>&1 || true' EXIT
 
 docker run -d --name "$BOX" --memory 512m -e POSTGRES_USER=myassistant \
   -e POSTGRES_HOST_AUTH_METHOD=trust postgres:16-alpine >/dev/null

@@ -436,6 +436,13 @@ async function delivered(body) {
   return bolnaWebhook(body);
 }
 
+/** Picked up after a restart, and no call lasts this long without a word: its
+ *  last report went to the process that is gone. A late one still counts. */
+const LOST_MS = 6 * 60_000;
+function lost(rec) {
+  return Boolean(rec.savedAt) && ["dialing", "in_progress"].includes(rec.state) && Date.now() - rec.savedAt > LOST_MS;
+}
+
 /** The call with this id, here or in the database. */
 async function find(id) {
   return calls.get(id) || restore((l) => l.byId(id)).catch(() => null);
@@ -1079,7 +1086,7 @@ async function start({ userId, userName, toNumber, contactName, task, lang, self
   // 2026-12-21). A wallet error never blocks a call.
   if (userId && !system) {
     const may = await require("../billing/service").allowed(userId, "call").catch(() => ({ ok: true }));
-    if (!may.ok) throw { code: "failed", reason: "caller_rejected", message: may.message };
+    if (!may.ok) throw { code: "credits", message: may.message };
   }
   const quotaKey = system ? `sys:${userId}` : userId;
   const limit = system ? cfg().systemDailyLimit : cfg().dailyLimit;
@@ -1293,6 +1300,7 @@ module.exports = {
   tool,
   relayDown,
   closeStale,
+  lost,
   // For tests: the limits (service-wide, verified phone) and the day's counts.
   _reserveGlobal: reserveGlobal,
   _phoneVerified: phoneVerified,

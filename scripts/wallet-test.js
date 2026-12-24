@@ -358,6 +358,70 @@ function env(set) { for (const k of ENV) delete process.env[k]; Object.assign(pr
     assert.deepStrictEqual([b.plan.id, b.monthly], ["free", 0]);
   });
 
+  await test("a plan bought twice: refunding the first order leaves the second one's plan and credits", async () => {
+    const u = await mk("plantwice");
+    const calls = [];
+    for (const n of [0, 1]) {
+      await service.buy(u, "plus", { fetchImpl: fakeGateway(calls) });
+      await service.onWebhook(paidEvent(calls[n].id, 19900));
+    }
+    const before = await service.balance(u);
+    const r = await service.onWebhook(refundEvent(`pay_${calls[0].id}`, 19900, `rfnd_${tag}t1`));
+    assert.strictEqual(r.full, true);
+    const b = await service.balance(u);
+    assert.deepStrictEqual([b.plan.id, b.monthly], ["plus", before.monthly]);
+    await service.onWebhook(refundEvent(`pay_${calls[1].id}`, 19900, `rfnd_${tag}t2`));
+    assert.strictEqual((await service.balance(u)).plan.id, "free");
+  });
+
+  await test("a purchase refunded in full no longer lifts the spend caps", async () => {
+    const budget = require("../src/ops/budget");
+    const u = await mk("refundedcap");
+    const calls = [];
+    await service.buy(u, "pack_1000", { fetchImpl: fakeGateway(calls) });
+    await service.onWebhook(paidEvent(calls[0].id, 9900));
+    await store.addPack(u, 50, { what: "Invite", ref: `gift2-${u}` });
+    budget._reset();
+    assert.strictEqual(await budget.uncapped(u), true);
+    await service.onWebhook(refundEvent(`pay_${calls[0].id}`, 9900, `rfnd_${tag}c`));
+    budget._reset();
+    assert.strictEqual(await budget.uncapped(u), false);
+  });
+
+  await test("an invoice whose settling failed is settled when the payment event is sent again", async () => {
+    const pro = require("../src/pro/store");
+    const payments = require("../src/payments/service");
+    await payments.migrate((sql) => db.query(sql));
+    await pro.migrate();
+    const u = await mk("invoice"), t = Date.now();
+    const id = `plink_inv_${tag}`;
+    const p = await db.one(
+      `INSERT INTO payment_requests (user_id, provider_id, amount_paise, status, created_at, updated_at)
+       VALUES ($1,$2,50000,'sent',$3,$3) RETURNING id`, [u, id, t]);
+    await db.run(
+      `INSERT INTO pro_invoices (user_id, number, total_paise, payment_request_id, created_at, updated_at)
+       VALUES ($1,'INV-1',50000,$2,$3,$3)`, [u, p.id, t]);
+    const express = require("express");
+    const app = express();
+    app.use(express.json({ verify: (req, _res, buf) => { req.rawBody = buf; } }));
+    app.use("/payments", require("../src/payments/routes").webhooks);
+    const srv = await new Promise((ok) => { const s = app.listen(0, "127.0.0.1", () => ok(s)); });
+    const body = JSON.stringify({ event: "payment_link.paid", payload: { payment_link: { entity: { id, status: "paid" } } } });
+    const sig = require("crypto").createHmac("sha256", process.env.RAZORPAY_WEBHOOK_SECRET).update(body).digest("hex");
+    const send = async () => (await fetch(`http://127.0.0.1:${srv.address().port}/payments/webhook`, {
+      method: "POST", headers: { "content-type": "application/json", "x-razorpay-signature": sig }, body })).status;
+    const status = async () => (await db.one("SELECT status FROM pro_invoices WHERE user_id = $1", [u])).status;
+    const real = pro.onPaymentPaid;
+    try {
+      pro.onPaymentPaid = async () => { throw new Error("database went away"); };
+      assert.strictEqual(await send(), 500);
+      assert.notStrictEqual(await status(), "paid");
+      pro.onPaymentPaid = real;
+      assert.strictEqual(await send(), 200);
+      assert.strictEqual(await status(), "paid");
+    } finally { pro.onPaymentPaid = real; srv.close(); }
+  });
+
   await test("a gateway failure adds nothing and says so plainly", async () => {
     const u = await mk("down");
     await assert.rejects(service.buy(u, "pack_1000", { fetchImpl: async () => ({ ok: false, status: 500, json: async () => ({}) }) }),
@@ -619,6 +683,22 @@ function env(set) { for (const k of ENV) delete process.env[k]; Object.assign(pr
       const again = await play.redeem(ravi, { productId: "pack_5000", purchaseToken: "tok-1" }, { fetchImpl: google });
       assert.deepStrictEqual([again.credited, again.repeat], [false, true]);
       assert.strictEqual((await service.balance(ravi)).total - before, 5000, "never twice");
+    });
+
+    await test("a Play purchase claimed but never credited is credited on the next try, once", async () => {
+      purchases.set("tok-half", { purchaseState: 0, orderId: "GPA.H", obfuscatedExternalAccountId: String(ravi) });
+      const before = (await service.balance(ravi)).total;
+      const used = consumed.length;
+      const go = () => play.redeem(ravi, { productId: "pack_1000", purchaseToken: "tok-half" }, { fetchImpl: google });
+      const real = store.addPack;
+      try {
+        store.addPack = async () => { throw new Error("the server stopped"); };
+        await assert.rejects(go(), /stopped/);
+        assert.strictEqual(consumed.length, used, "not consumed before it is credited");
+      } finally { store.addPack = real; }
+      const tries = await Promise.all([go(), go(), go()]);
+      assert.strictEqual(tries.filter((r) => r.credited).length, 1);
+      assert.strictEqual((await service.balance(ravi)).total - before, 1000);
     });
 
     await test("another account's purchase token is refused", async () => {

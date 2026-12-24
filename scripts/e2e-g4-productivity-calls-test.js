@@ -1051,6 +1051,12 @@ let analysisReply = () => "{}";
       assert.strictEqual((await api("GET", `/agent-call/${id}`)).json.state, "dialing", "still under way after the restart");
       restart();
       assert.strictEqual((await api("GET", `/agent-call/${id}`, { token: T2 })).status, 404, "never another user's");
+      // Its last report went to the process that is gone: said, not "dialing" for a day.
+      await db.run("UPDATE agent_call_live SET updated_at = $2 WHERE id = $1", [id, Date.now() - 10 * 60_000]);
+      restart();
+      const lost = (await api("GET", `/agent-call/${id}`)).json;
+      assert.strictEqual(lost.state, "failed");
+      assert.match(lost.result, /lost track/);
       restart();
       const report = { id: ex, status: "completed", conversation_duration: 18,
         transcript: "assistant: Hello, the papers are ready.\nuser: Okay, thank you." };

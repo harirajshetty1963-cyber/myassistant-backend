@@ -400,13 +400,15 @@ async function onPaymentPaid(paymentRow) {
     `UPDATE pro_invoices SET status = 'paid', updated_at = $2
       WHERE payment_request_id = $1 AND status <> 'paid' RETURNING *`,
     [Number(paymentRow.id), Date.now()]
-  ).catch(() => null);
+  );
   if (inv && inv.client_id) {
     try {
       await require("../practice/store").addLedger(inv.user_id, {
         clientId: inv.client_id, amount: toRupees(inv.total_paise), kind: "paid", note: `${inv.number} paid online`,
       });
-    } catch (_) {}
+    } catch (e) {
+      console.error(`invoice ${inv.id} is paid, but its ledger entry was not added:`, e.message || e);
+    }
   }
   return inv;
 }

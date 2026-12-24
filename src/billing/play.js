@@ -102,6 +102,24 @@ async function consume(productId, purchaseToken, { fetchImpl = fetch } = {}) {
   return r.ok;
 }
 
+/** Adds what [order] bought, as it was when it was claimed. False when it was added before. */
+async function credit(order, item) {
+  const store = require("./store");
+  const uid = Number(order.user_id);
+  const kind = order.kind || item.kind;
+  const credits = Number(order.credits) || item.credits;
+  const how = { what: order.item_name || item.name, ref: `order-${order.id}` };
+  try {
+    if (kind !== "plan") return await store.addPack(uid, credits, how);
+    const added = await store.setPlan(uid, order.sku, credits, how);
+    if (added) await require("./service").clearManualOnPurchase(uid);
+    return added;
+  } catch (e) {
+    if (e && e.code === "23505") return false; // another try added it this moment
+    throw e;
+  }
+}
+
 /**
  * Checks a purchase with Google and adds what it bought, once.
  * Returns { credited, repeat, item }.
@@ -130,21 +148,16 @@ async function redeem(userId, { productId, purchaseToken } = {}, { fetchImpl = f
   if (!order) {
     const prior = await store.orderByToken("play", tok);
     if (prior && Number(prior.user_id) !== uid) throw new PlayError("This purchase belongs to another account.", 409, "account");
+    // Claimed before, and perhaps never credited: the server stopped between
+    // the two. This try finishes the job; the ledger reference adds the
+    // credits once, however many tries arrive (2026-12-25).
+    const finished = Boolean(prior && prior.status === "paid") && (await credit(prior, item));
+    if (finished) console.log(`wallet: play order ${prior.id} of user ${uid} finished on a retry`);
     await consume(sku, tok, { fetchImpl }).catch(() => {});
-    return { credited: false, repeat: true, item };
+    return { credited: finished, repeat: !finished, item };
   }
-  const ref = `order-${order.id}`;
-  try {
-    if (item.kind === "plan") {
-      await store.setPlan(uid, item.id, item.credits, { what: item.name, ref });
-      await require("./service").clearManualOnPurchase(uid);
-    }
-    else await store.addPack(uid, item.credits, { what: item.name, ref });
-  } catch (e) {
-    // Not credited: forget the claim so the phone's retry can credit it.
-    await store.unclaimOrder(order.id).catch(() => {});
-    throw e;
-  }
+  // If this fails the claim stays, and the phone's retry finishes it above.
+  await credit(order, item);
   await consume(sku, tok, { fetchImpl }).catch(() => {});
   console.log(`wallet: play ${item.id} credited to user ${uid} (order ${order.id})`);
   return { credited: true, repeat: false, item };

@@ -45,6 +45,7 @@ function inOrder(id, fn) {
 
 /** Never throws: a call must not fail because it could not be noted. */
 function save(rec) {
+  if (rec.savedAt) rec.savedAt = Date.now(); // heard of again since the restart
   const { retryTimer, ...plain } = rec; // a timer is this process's own
   const json = JSON.stringify(plain);
   return inOrder(rec.id, async () => {
@@ -72,9 +73,9 @@ async function purge(now = Date.now()) {
 async function find(column, value) {
   if (!value) return null;
   await migrate();
-  const r = await db.one(`SELECT rec FROM agent_call_live WHERE ${column} = $1 AND updated_at > $2`,
+  const r = await db.one(`SELECT rec, updated_at FROM agent_call_live WHERE ${column} = $1 AND updated_at > $2`,
     [String(value), Date.now() - KEEP_MS]);
-  return r ? r.rec : null;
+  return r ? { ...r.rec, savedAt: Number(r.updated_at) } : null;
 }
 const byExec = (execId) => find("exec_id", execId);
 const byId = (id) => find("id", id);

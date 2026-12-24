@@ -212,6 +212,14 @@ async function applyWebhook(event) {
   return row;
 }
 
+/** The request a repeated "paid" event is about, when it was marked paid
+ *  before: what follows from the payment may still have to be finished. */
+async function alreadyPaid(event) {
+  if (event?.event !== "payment_link.paid") return null;
+  const id = event?.payload?.payment_link?.entity?.id;
+  return id ? one("SELECT * FROM payment_requests WHERE provider_id = $1 AND status = 'paid'", [id]) : null;
+}
+
 /** Tells the user their money arrived. */
 async function notifyPaid(row) {
   if (!row || row.status !== "paid") return;
@@ -248,6 +256,6 @@ async function markSent(id) {
 }
 
 module.exports = {
-  migrate, enabled, createRequest, verifySignature, applyWebhook,
+  migrate, enabled, createRequest, verifySignature, applyWebhook, alreadyPaid,
   notifyPaid, list, markSent, cfg,
 };

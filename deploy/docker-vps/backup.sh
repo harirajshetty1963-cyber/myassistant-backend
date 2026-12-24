@@ -53,12 +53,15 @@ fi
 [ -s "${BACKUP_PASSPHRASE_FILE:-}" ] || { echo "BACKUP_PASSPHRASE_FILE is missing or empty: nothing sent" >&2; exit 1; }
 seal() { openssl enc -aes-256-cbc -pbkdf2 -iter 600000 -salt -pass "file:$BACKUP_PASSPHRASE_FILE"; }
 seal < "$OUT" | rclone rcat "$BACKUP_REMOTE/db/$(basename "$OUT").enc"
-tar -cz --warning=no-file-changed data | seal | rclone rcat "$BACKUP_REMOTE/files/data-$TS.tar.gz.enc"
+# Status 1 is "a file changed while it was read" (a recording being saved): fine.
+{ tar -cz --warning=no-file-changed data || [ $? -eq 1 ]; } | seal | rclone rcat "$BACKUP_REMOTE/files/data-$TS.tar.gz.enc"
 # What arrived is read back and must match, before old copies are let go.
+unseal() { openssl enc -d -aes-256-cbc -pbkdf2 -iter 600000 -pass "file:$BACKUP_PASSPHRASE_FILE"; }
 sum() { sha256sum | cut -d' ' -f1; }
-sent=$(rclone cat "$BACKUP_REMOTE/db/$(basename "$OUT").enc" |
-  openssl enc -d -aes-256-cbc -pbkdf2 -iter 600000 -pass "file:$BACKUP_PASSPHRASE_FILE" | sum)
+sent=$(rclone cat "$BACKUP_REMOTE/db/$(basename "$OUT").enc" | unseal | sum)
 [ "$sent" = "$(sum < "$OUT")" ] || { echo "$(date -u +%FT%TZ) off-server copy does NOT match; old copies kept" >&2; exit 1; }
+rclone cat "$BACKUP_REMOTE/files/data-$TS.tar.gz.enc" | unseal | tar -tz >/dev/null ||
+  { echo "$(date -u +%FT%TZ) off-server files archive can NOT be read; old copies kept" >&2; exit 1; }
 rclone delete --min-age 30d "$BACKUP_REMOTE/db"
 rclone delete --min-age 7d "$BACKUP_REMOTE/files"
 echo "$(date -u +%FT%TZ) off-server copy done and read back"

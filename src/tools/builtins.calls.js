@@ -279,6 +279,9 @@ module.exports = function register() {
           if (e?.code === "quota") {
             return { ok: false, error: "today's limit for placed calls is reached" };
           }
+          if (e?.code === "credits") {
+            return { ok: false, error: `the call was not placed: ${e.message}` };
+          }
           if (e?.code === "bad_number") {
             return {
               ok: false,

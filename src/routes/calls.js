@@ -226,6 +226,12 @@ router.post("/upload", upload.single("audio"), async (req, res) => {
       clean();
       return res.status(403).json({ error: "call analysis is switched off" });
     }
+    // On by default is not consent: nothing is taken from an account that
+    // has not answered the notice, whatever the app sends (2026-12-25).
+    if (!state.consentAt) {
+      clean();
+      return res.status(403).json({ error: "call analysis has not been agreed to" });
+    }
     if (!file || file.size < 32 * 1024) {
       // Under a second of audio — a misdial, nothing to analyse.
       clean();

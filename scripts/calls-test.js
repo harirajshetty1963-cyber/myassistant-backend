@@ -472,6 +472,14 @@ async function waitFor(fn, ms = 3000) {
     assert.strictEqual(paid, 2, "one transcription + one understanding");
   });
 
+  await atest("on by default is not consent: nothing is taken before the notice was answered", async () => {
+    const before = (await rows()).length;
+    await db.run("DELETE FROM kv WHERE k = $1", [`call_analysis:${UID}`]);
+    try { assert.strictEqual((await upload(Date.now() - 2 * 60_000, "Unasked")).status, 403); }
+    finally { await setToggle(true); }
+    assert.strictEqual((await rows()).length, before);
+  });
+
   await atest("the same recording sent again is not paid for twice", async () => {
     paid = 0;
     const r = await upload(t1);

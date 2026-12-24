@@ -685,14 +685,23 @@ async function sweep() {
   // Money and quota problems go to the developer's inbox (ops/alerts).
   await require("../ops/alerts").sweep()
     .catch((e) => console.error("ops alert sweep failed:", e.message));
+  // These four go through everyone, several people at a time (infra/each.js).
+  // One after another, or together they would take every database connection.
+  // Meetings first: they are the ones that cannot wait.
+  let queue = Promise.resolve();
+  const inTurn = (fn) => {
+    const mine = queue.then(fn);
+    queue = mine.catch(() => {});
+    return mine;
+  };
   const results = await Promise.allSettled([
     sweepCommitments(),
     sweepPatientRecalls(),
-    sweepMeetings(),
+    inTurn(sweepMeetings),
     sweepFares(),
-    sweepMorningBriefs(),
-    sweepPersonDates(),
-    sweepMomentum(),
+    inTurn(sweepMorningBriefs),
+    inTurn(sweepPersonDates),
+    inTurn(sweepMomentum),
     // Appended AFTER the named ones: the results below are read by
     // position, so a sweep inserted mid-list would shift every count.
     sweepAppointmentReminders(),

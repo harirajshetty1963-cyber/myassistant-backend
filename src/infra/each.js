@@ -4,7 +4,8 @@
  * took the better part of an hour, and no other sweep starts until the last
  * one is done, so a "meeting in 10 minutes" came after the meeting. All at
  * once would take every database connection from the people talking to their
- * assistant. AT_ONCE stays well under the pool (PG_POOL_SIZE, 20).
+ * assistant. AT_ONCE stays under the pool (PG_POOL_SIZE, 20), and the
+ * scheduler runs these sweeps one after another, not together.
  *
  * One person's failure never stops the rest: it is counted and logged once.
  */

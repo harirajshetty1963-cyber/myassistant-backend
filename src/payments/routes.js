@@ -42,10 +42,9 @@ webhooks.post("/webhook", async (req, res) => {
     if (row) await payments.notifyPaid(row);
     // A paid link that settles an invoice marks it paid + records it in
     // the client's ledger (src/pro/store.js; idempotent on retries).
-    if (row && row.status === "paid") {
-      await require("../pro/store").onPaymentPaid(row).catch((e) =>
-        console.error("payment webhook: invoice not settled:", e.message || e));
-    }
+    // A failure here answers 500, and the resend finishes it.
+    const paid = row ? (row.status === "paid" ? row : null) : await payments.alreadyPaid(req.body || {});
+    if (paid) await require("../pro/store").onPaymentPaid(paid);
     res.json({ ok: true });
   } catch (e) {
     console.error("payment webhook error:", e.message || e);

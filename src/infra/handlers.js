@@ -357,6 +357,14 @@ async function placeScheduledAgentCall(userId, action) {
     callId = started.id;
   } catch (e) {
     console.warn("scheduled agent call start failed:", e?.message || e?.code);
+    // Not enough credits: the message was not delivered, and that is said.
+    if (e?.code === "credits") {
+      return {
+        ok: false,
+        replaceOutcome: true,
+        line: `The call to ${resolvedName} was not placed and the message was not delivered. ${e.message || "More credits are needed."}`,
+      };
+    }
     return placeScheduledCall(userId, action);
   }
   // The row is created by agentCall.start() now, for every caller — a

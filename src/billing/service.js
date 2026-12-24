@@ -300,15 +300,18 @@ async function hasPaidCredits(userId) {
  * any credits, but must not lift the daily spend caps in ops/budget.js: every
  * new account has some, so the caps would hold for nobody. Bought credits
  * have an "order-" reference in the ledger, the owner's grants have none.
+ * A purchase that was refunded in full does not count.
  * Never throws.
  */
 async function hasBoughtCredits(userId) {
   if (!(await hasPaidCredits(userId))) return false;
   try {
     return Boolean(await require("../db").one(
-      `SELECT 1 AS ok FROM wallet_ledger
-        WHERE user_id = $1 AND credits > 0 AND kind IN ('purchase','grant')
-          AND (ref IS NULL OR ref LIKE 'order-%') LIMIT 1`, [Number(userId)]));
+      `SELECT 1 AS ok FROM wallet_ledger l
+        WHERE l.user_id = $1 AND l.credits > 0 AND l.kind IN ('purchase','grant')
+          AND (l.ref IS NULL OR (l.ref LIKE 'order-%' AND NOT EXISTS (
+            SELECT 1 FROM wallet_orders o
+             WHERE o.user_id = l.user_id AND 'order-' || o.id = l.ref AND o.status = 'refunded'))) LIMIT 1`, [Number(userId)]));
   } catch (_) {
     return false;
   }

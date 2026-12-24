@@ -183,6 +183,15 @@ async function atest(name, fn) {
       await db.run("UPDATE users SET phone_verified_at = $2, phone_number = $3 WHERE id = $1",
         [bare.id, stamp, `+9198${String(stamp).slice(-8)}`]);
       assert.strictEqual(await agentCall._phoneVerified(bare.id), true);
+      // Refused for credits: named as that, and a scheduled message is not called done.
+      const wallet = require("../src/billing/service");
+      const real = wallet.allowed;
+      try {
+        wallet.allowed = async () => ({ ok: false, message: "An AI call needs more credits." });
+        await assert.rejects(
+          agentCall.start({ userId: Number(bare.id), toNumber: "+919845000001", contactName: "Ravi", task: "say hello" }),
+          (e) => e.code === "credits" && /more credits/.test(e.message));
+      } finally { wallet.allowed = real; }
     } finally {
       for (const k of ["PUBLIC_BASE_URL", "BOLNA_API_KEY", "BOLNA_FROM_NUMBER", "BOLNA_AGENT_ID"]) {
         if (keep[k] === undefined) delete process.env[k]; else process.env[k] = keep[k];

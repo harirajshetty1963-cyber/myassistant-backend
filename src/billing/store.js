@@ -213,10 +213,6 @@ async function orderByToken(provider, token) {
   await migrate();
   return one("SELECT * FROM wallet_orders WHERE provider = $1 AND provider_id = $2", [provider, String(token)]);
 }
-/** Undoes a claim whose credits could not be added, so a retry can add them. */
-async function unclaimOrder(id) {
-  await run("DELETE FROM wallet_orders WHERE id = $1 AND provider = 'play'", [Number(id)]);
-}
 async function orderByProvider(providerId) {
   await migrate();
   return one("SELECT * FROM wallet_orders WHERE provider = 'razorpay' AND provider_id = $1", [String(providerId)]);
@@ -255,8 +251,14 @@ async function reverseOrder(order, { credits, kind, paise, ref, what }) {
       taken = Math.min(Math.round(credits), Number(w.pack_left));
       await c.query("UPDATE wallets SET pack_left = pack_left - $2, updated_at = $3 WHERE user_id = $1", [uid, taken, Date.now()]);
     } else if (w && kind === "plan") {
-      taken = Math.min(Math.round(credits), Number(w.monthly_left));
-      if (full && w.plan === order.sku) {
+      // A plan bought again since replaced this one's credits: the refund of
+      // the old order leaves the new one alone (2026-12-25).
+      const newest = (await c.query(
+        `SELECT ref FROM wallet_ledger WHERE user_id = $1 AND kind = 'grant' AND (ref IS NULL OR ref LIKE 'order-%')
+          ORDER BY id DESC LIMIT 1`, [uid])).rows[0];
+      const current = !newest || newest.ref === `order-${order.id}`;
+      taken = current ? Math.min(Math.round(credits), Number(w.monthly_left)) : 0;
+      if (current && full && w.plan === order.sku) {
         await c.query("UPDATE wallets SET plan = 'free', monthly_left = 0, period_end = 0, updated_at = $2 WHERE user_id = $1", [uid, Date.now()]);
         taken = Number(w.monthly_left);
       } else {
@@ -323,7 +325,7 @@ async function totals() {
 module.exports = {
   migrate, ensure, indiaDay, get, spend, addPack, setPlan, ledger,
   createOrder, attachOrder, failOrder, claimPaid, orderByProvider,
-  claimPlayOrder, orderByToken, unclaimOrder,
+  claimPlayOrder, orderByToken,
   expireOrder, orderByPayment, reverseOrder, ordersOf, orderOf,
   settings, setSetting, totals,
   USER_TABLES: [["wallets", "user_id"], ["wallet_ledger", "user_id"]],

@@ -80,6 +80,10 @@ router.post("/", async (req, res) => {
         message: "The daily limit for calls placed on your behalf has been reached.",
       });
     }
+    // The credits are the reason, not our calling service: say so.
+    if (e?.code === "credits") {
+      return res.status(402).json({ error: e.message, code: "credits", message: e.message });
+    }
     if (e?.code === "bad_number") {
       return res.status(400).json({ error: "invalid number" });
     }
@@ -120,7 +124,7 @@ router.get("/:id", async (req, res) => {
   if (rec && rec.userId && String(rec.userId) !== String(req.user?.sub)) {
     return res.status(404).json({ error: "unknown call" });
   }
-  if (rec) return res.json(agent.status(String(req.params.id)));
+  if (rec && !agent.lost(rec)) return res.json(agent.status(String(req.params.id)));
   // NOT IN MEMORY (a restart mid-call, 2026-10-11): the call's row still
   // knows how it went. The app polled a 404 for 15 minutes and then said
   // "still going on" for a call that had long ended.
