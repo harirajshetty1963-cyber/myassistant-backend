@@ -5,7 +5,7 @@
  *
  * Makes a doctor, an advocate and a business owner with a full day of
  * invented data, asks every address the screens ask, and writes the answers.
- * The app's small_phone_test.dart draws each screen from them, so an answer
+ * The app's support_small_phone.dart draws each screen from them, so an answer
  * the app cannot read fails there. Run it again after changing a route's
  * answer. Use a throwaway database: it writes accounts into it.
  */

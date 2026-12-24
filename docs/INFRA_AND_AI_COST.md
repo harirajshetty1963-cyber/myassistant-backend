@@ -127,8 +127,7 @@ rewrite.
 
 ## 5. Making the code base better
 - **Split the very large files.**
-  - `src/tools/builtins.js` is about 9,600 lines; split it into one file per tool family (calls, reminders,
-    shopping, documents and so on).
+  - Done on 2026-12-24: `src/tools/builtins.js` is now one file per tool family (`builtins.<family>.js`).
   - `src/routes/admin_web.js` is about 1,900 lines.
 - **One test runner.** About 57 test scripts each print their own results. Moving to Node's built-in `node:test`
   gives one report, parallel runs and coverage.

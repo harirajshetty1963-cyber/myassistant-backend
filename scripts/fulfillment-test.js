@@ -311,10 +311,7 @@ test("a known provider is opened BY THE PHONE, by package — never its website"
 
 test("the app resolves an unknown name against what is actually installed", () => {
   const fs = require("fs");
-  const engine = fs.readFileSync(
-    APP_ROOT + "/lib/features/assistant/state/assistant_engine.dart",
-    "utf8"
-  );
+  const engine = require("./lib-engine-source")(APP_ROOT);
   assert.match(engine, /case 'open_any_app':/, "the engine must handle it");
   assert.match(engine, /invokeMethod<String>\(\s*'launchApp'/,
     "and ask the phone to resolve the name");
@@ -507,10 +504,7 @@ test("every screen open_app_screen offers is one the app can actually build", as
   // "chat" and "meetings"); voice settings has its own opener; the rest
   // must have a builder entry.
   const TABS = ["home", "hub", "chat", "meetings", "settings", "voice_settings"];
-  const engine = fs.readFileSync(
-    APP_ROOT + "/lib/features/assistant/state/assistant_engine.dart",
-    "utf8"
-  );
+  const engine = require("./lib-engine-source")(APP_ROOT);
   const missing = screens
     .filter((s) => !TABS.includes(s))
     .filter((s) => !engine.includes(`'${s}' => (_)`));
@@ -555,10 +549,7 @@ test("asking for a male voice actually changes the voice, not just the label", (
 
 test("the app actually handles the voice-change action it is sent", () => {
   const fs = require("fs");
-  const engine = fs.readFileSync(
-    APP_ROOT + "/lib/features/assistant/state/assistant_engine.dart",
-    "utf8"
-  );
+  const engine = require("./lib-engine-source")(APP_ROOT);
   // The backend emitting an action nothing handles is the exact shape of
   // this morning's bug, so the two halves are checked together.
   assert.match(engine, /case 'live_voice_changed':/,

@@ -244,7 +244,7 @@ const haveApp = fs.existsSync(path.join(FLUTTER, "lib/features/assistant/state/a
       assert.strictEqual(r.deviceAction.type, "resolve_and_call");
       assert.strictEqual(r.deviceAction.via, "whatsapp");
       if (haveApp) {
-        const eng = readApp("lib/features/assistant/state/assistant_engine.dart");
+        const eng = require("./lib-engine-source")(FLUTTER);
         assert.match(eng, /case 'resolve_and_call':/);
         assert.match(eng, /CallService\.instance\.whatsappCall\(/);
         const main = readKt("MainActivity.kt");
@@ -271,7 +271,7 @@ const haveApp = fs.existsSync(path.join(FLUTTER, "lib/features/assistant/state/a
       assert.strictEqual(old.deviceAction.type, "open_url", "a very old app still gets the deep link");
       const oldUnknown = await t.execute({ app: "Croma" }, { ...ctxFor(A), appBuild: 20 });
       assert.strictEqual(oldUnknown.error, "app_too_old");
-      if (haveApp) assert.match(readApp("lib/features/assistant/state/assistant_engine.dart"), /case 'open_any_app':/);
+      if (haveApp) assert.match(require("./lib-engine-source")(FLUTTER), /case 'open_any_app':/);
     });
 
     /* ============================================================== *

@@ -883,7 +883,7 @@ section("the app half agrees");
 
 test("the app handles news_focus and can build the News screen", () => {
   const fs = require("fs");
-  const engine = fs.readFileSync(APP_ROOT + "/lib/features/assistant/state/assistant_engine.dart", "utf8");
+  const engine = require("./lib-engine-source")(APP_ROOT);
   assert.match(engine, /case 'news_focus':/, "the engine drops news_focus");
   assert.match(engine, /'news' => \(_\)/, "open_app_screen news has no screen to open");
   const model = fs.readFileSync(APP_ROOT + "/lib/models/news_item.dart", "utf8");
