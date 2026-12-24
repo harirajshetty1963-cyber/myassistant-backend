@@ -126,6 +126,18 @@ function stable(cfg) {
 (async () => {
   process.env.PORT = String(await freePort());
   BASE = `http://127.0.0.1:${process.env.PORT}`;
+  // A new database gives every account 50 credits once, in the background,
+  // and credits unlock HD voice. A user made before that finishes would get
+  // the premium config, at random (2026-12-25): wait for it.
+  const start50 = require(path.join(BACKEND, "src/billing/start50"));
+  const runStart50 = start50.run;
+  let started;
+  const startCredits = new Promise((resolve) => { started = resolve; });
+  start50.run = (...args) => {
+    const job = runStart50(...args);
+    job.then(started, started);
+    return job;
+  };
   require(path.join(BACKEND, "src/server"));
   const end = Date.now() + 30_000;
   for (;;) {
@@ -133,6 +145,7 @@ function stable(cfg) {
     if (Date.now() > end) throw new Error("server did not start");
     await new Promise((r) => setTimeout(r, 100));
   }
+  await Promise.race([startCredits, new Promise((_, no) => setTimeout(() => no(new Error("starting credits did not finish")), 30_000).unref())]);
 
   const stamp = Date.now();
   const mk = async (tag, extra = {}) => {
