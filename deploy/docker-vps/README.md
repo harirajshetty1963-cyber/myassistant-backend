@@ -116,9 +116,24 @@ docker compose exec -T postgres psql -U myassistant -d postgres \
 docker compose start backend
 ```
 
-**Limit:** the backups share the disk with the data. They cover a bad
-deploy or a mistaken delete, not the loss of the server. An off-server
-copy is still to be added at the marked line in `backup.sh`.
+**Off-server copy.** On this disk alone the backups cover a bad deploy or a
+mistaken delete, not the loss of the server. To send each night's dump and
+the uploaded files to other storage, encrypted before they leave:
+
+```sh
+sudo apt install rclone && sudo rclone config   # add the storage, e.g. "r2"
+sudo sh -c 'umask 077; openssl rand -base64 32 > /root/backup.pass'
+# Keep a copy of backup.pass OFF the server: without it no copy can be read.
+sudo sh -c 'umask 077; printf "%s\n" BACKUP_REMOTE=r2:myassistant-backups \
+  BACKUP_PASSPHRASE_FILE=/root/backup.pass > /opt/myassistant/backup.env'
+```
+
+Every copy is read back and compared before older ones (30 days of dumps,
+7 days of files) are removed.
+
+**Prove a restore works** (monthly, and after changing `backup.sh`):
+`deploy/docker-vps/restore-check.sh` loads the newest dump, or a file you
+name, into a throwaway database and counts what is in it.
 
 ## Monitoring
 
