@@ -460,11 +460,8 @@ app.use("/studio", appAuth, perUserLimit, require("./routes/studio"));
 // my signature": his exact words, a real photo cleaned up without AI, the
 // card drawn on the phone. Working photos stay out of /docs; only the
 // finished card (and a photo he keeps) becomes a document.
-// THE DAY'S QUOTE (2026-10-18) — one line and its pictures a day, the same
-// for everyone. The pictures are public (Image.network sends no header).
-const quoteCards = require("./routes/quoteCards");
-app.use("/quote-cards/img", quoteCards.images);
-app.use("/quote-cards", appAuth, posterLimit, quoteCards.router);
+// THE DAY'S QUOTE (2026-10-18) — one line a day, the same for everyone.
+app.use("/quote-cards", appAuth, posterLimit, require("./routes/quoteCards").router);
 // NOTIFICATIONS (2026-10-19): the phone asks what to do with each new
 // notification — reply, inform, remember or nothing (src/notify/triage.js).
 app.use("/notify", appAuth, perUserLimit, require("./routes/notify"));
@@ -664,8 +661,8 @@ require("./db")
       console.error("  proactive scheduler failed to start:", e.message);
     }
 
-    // THE DAY'S QUOTE — today's and tomorrow's line and pictures, made
-    // once for everyone (src/quotecards). Background only.
+    // THE DAY'S QUOTE — today's and tomorrow's line, written once for
+    // everyone (src/quotecards). Background only.
     try {
       require("./quotecards/service").start();
     } catch (e) {

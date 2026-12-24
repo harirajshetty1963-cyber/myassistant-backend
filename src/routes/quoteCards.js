@@ -1,13 +1,7 @@
 /**
  * THE DAY'S QUOTE (src/quotecards/service.js).
  *
- *   GET /quote-cards/today              (appAuth) → { date, text, status, total, cards: [
- *                                         { style, label, ink, font, scrim, url, width, height } ] }
- *   GET /quote-cards/img/:date/:file    (public)  → image/jpeg
- *
- * The pictures are the same for every user and carry nothing personal,
- * so they are served without auth — Image.network on the phone cannot
- * send a header, and a dated, style-named file reveals nothing.
+ *   GET /quote-cards/today   (appAuth) → { date, text, status, total, cards: [] }
  */
 const express = require("express");
 const svc = require("../quotecards/service");
@@ -23,12 +17,4 @@ async function today(req, res) {
 }
 router.get("/today", today);
 
-const images = express.Router();
-images.get("/:date/:file", (req, res) => {
-  const p = svc.imagePath(req.params.date, req.params.file);
-  if (!p) return res.status(404).json({ error: "not_found" });
-  res.set("Cache-Control", "public, max-age=604800, immutable");
-  res.type("image/jpeg").sendFile(p);
-});
-
-module.exports = { router, images };
+module.exports = { router };
