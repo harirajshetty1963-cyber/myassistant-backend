@@ -874,7 +874,13 @@ async function seedRow(table, userCol, uid, over = {}) {
       assert.ok(!JSON.stringify(recalled.data).includes(fact), "a forgotten fact is still recalled");
       const bRecalled = await registry.execute("recall_memory", {}, { userId: B.id });
       assert.ok(JSON.stringify(bRecalled.data).includes(`hearing date is 14 October ${stamp}`), "A's forget removed B's fact");
-      assert.ok((await db.query(`SELECT 1 FROM actions_log WHERE user_id=$1 AND action='tool.forget_memory'`, [A.id])).length);
+      // The audit row is written after the answer, not before it: wait for it.
+      let logged = [];
+      for (let i = 0; i < 40 && !logged.length; i++) {
+        if (i) await new Promise((r) => setTimeout(r, 50));
+        logged = await db.query(`SELECT 1 FROM actions_log WHERE user_id=$1 AND action='tool.forget_memory'`, [A.id]);
+      }
+      assert.ok(logged.length, "forgetting is not in the audit log");
     });
 
     await atest("a forgotten memory is removed, as the privacy policy promises (not kept hidden)", async () => {

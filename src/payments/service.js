@@ -208,7 +208,7 @@ async function applyWebhook(event) {
         AND (status <> 'paid' OR $2 = 'paid')
       RETURNING *`,
     [providerId, status, Date.now()]
-  ).catch(() => null);
+  );
   return row;
 }
 

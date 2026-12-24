@@ -46,10 +46,10 @@
  *  listed in SPEND_UNCAPPED_USERS (comma-separated user ids), is never
  *  refused here: no per-user cap, no session count, no global cap. Their
  *  spend is still metered and still counts toward the global sum. While
- *  the wallet is enforced, a person with PAID credits (billing/service.js
- *  hasPaidCredits) is uncapped too: credits are their only limit, so the
- *  HD voice never stops while they have some. The caps here remain only
- *  for accounts with no paid credits. Until
+ *  the wallet is on, a person with credits they BOUGHT (billing/service.js
+ *  hasBoughtCredits) is uncapped too: credits are their only limit, so the
+ *  HD voice never stops while they have some. Gifted credits (the first 50,
+ *  invites) do not lift the caps (2026-12-24): every account has them. Until
  *  this date the unlimited client hit the $3 per-user cap every evening and
  *  the phone, reading the 402, told them to recharge their wallet.
  * ─────────────────────────────────────────────────────────────────────────
@@ -177,7 +177,7 @@ function listedUncapped() {
 /**
  * Is this person exempt from every cap here, global included? Yes for an
  * unlimited plan, SPEND_UNCAPPED_USERS, and (owner, 2026-12-21) anyone with
- * paid credits while the wallet is enforced: their credits are their limit.
+ * credits they bought while the wallet is on: their credits are their limit.
  * Cached for CACHE_MS. Never throws; unknown = no.
  */
 const uncappedCache = new Map(); // uid -> { at, value }
@@ -190,7 +190,7 @@ async function uncapped(uid, now = Date.now()) {
   try {
     const billing = require("../billing/service");
     const manual = await billing.manualFor(uid);
-    value = Boolean(manual && manual.unlimited) || (await billing.hasPaidCredits(uid));
+    value = Boolean(manual && manual.unlimited) || (await billing.hasBoughtCredits(uid));
   } catch (_) {
     value = false;
   }

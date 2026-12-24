@@ -137,7 +137,10 @@ async function busyFromCalendar(userId, from, to, tz) {
       const d = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(e.start || ""));
       if (!d) continue;
       const start = Date.UTC(+d[1], +d[2] - 1, +d[3]) - tz * 60_000;
-      out.push({ start, end: start + DAY });
+      // Google's end date is the day AFTER the last one (a week's leave).
+      const e2 = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(e.end || ""));
+      const end = e2 ? Date.UTC(+e2[1], +e2[2] - 1, +e2[3]) - tz * 60_000 : 0;
+      out.push({ start, end: Math.max(end, start + DAY) });
       continue;
     }
     const s = Date.parse(e.start), en = Date.parse(e.end);

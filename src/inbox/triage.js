@@ -152,6 +152,8 @@ async function triage(userId, { force = false, ai = askAi, now = Date.now() } = 
   }
 
   const out = { connected: true, needsReply, fyi: fyi.slice(0, 8), waiting, failed, at: now };
+  // Other people's mail: nothing older than its lifetime stays in memory.
+  for (const [k, v] of cache) if (now - v.at > CACHE_MS) cache.delete(k);
   cache.set(uid, { at: now, out });
   return out;
 }

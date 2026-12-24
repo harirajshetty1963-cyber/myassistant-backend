@@ -294,6 +294,26 @@ async function hasPaidCredits(userId) {
   }
 }
 
+/**
+ * hasPaidCredits, and the credits were BOUGHT or given by the owner by hand
+ * (2026-12-24). Gifts (welcome, start-50, invites) unlock the HD voice like
+ * any credits, but must not lift the daily spend caps in ops/budget.js: every
+ * new account has some, so the caps would hold for nobody. Bought credits
+ * have an "order-" reference in the ledger, the owner's grants have none.
+ * Never throws.
+ */
+async function hasBoughtCredits(userId) {
+  if (!(await hasPaidCredits(userId))) return false;
+  try {
+    return Boolean(await require("../db").one(
+      `SELECT 1 AS ok FROM wallet_ledger
+        WHERE user_id = $1 AND credits > 0 AND kind IN ('purchase','grant')
+          AND (ref IS NULL OR ref LIKE 'order-%') LIMIT 1`, [Number(userId)]));
+  } catch (_) {
+    return false;
+  }
+}
+
 /* ---------------- what the phone shows ---------------- */
 async function summary(userId) {
   const m = await mode();
@@ -386,13 +406,32 @@ async function skuOf(sku) {
   return null;
 }
 
+/**
+ * What an order bought, as it was sold: a plan or pack edited or removed
+ * while the payment page was open must not change it (2026-12-24). Orders
+ * from before that date carry no copy and use today's tables.
+ */
+async function itemOf(order) {
+  if (order.kind && Number(order.credits) > 0) {
+    return { kind: order.kind, id: order.sku, name: order.item_name || String(order.sku),
+      pricePaise: Number(order.amount_paise), credits: Number(order.credits) };
+  }
+  return skuOf(order.sku);
+}
+
+/** Money arrived and no credits followed: the owner must hear of it. */
+function alertNotCredited(order, why) {
+  console.error(`wallet: order ${order.id} was paid but not credited: ${why}`);
+  require("../feedback/store").alert(`Wallet order ${order.id} was paid but not credited`, { details: why }).catch(() => {});
+}
+
 /** Starts a recharge: an order of ours and Razorpay's page to pay it on. */
 async function buy(userId, sku, { fetchImpl = fetch } = {}) {
   if ((await mode()) === "off") throw new BuyError("off", "The wallet is not available yet.", 404);
   if (!canSell()) throw new BuyError("unavailable", "Recharges are not available yet. Please try again later.");
   const item = await skuOf(String(sku || ""));
   if (!item) throw new BuyError("sku", "That plan or pack does not exist.");
-  const order = await store.createOrder({ userId, sku: item.id, amountPaise: item.pricePaise });
+  const order = await store.createOrder({ userId, sku: item.id, amountPaise: item.pricePaise, item });
   const c = rzp();
   // Razorpay emails its receipt when it knows the address (2026-12-14).
   const who = await require("../db").one("SELECT name, email FROM users WHERE id = $1", [Number(userId)]).catch(() => null);
@@ -452,16 +491,31 @@ async function onWebhook(event) {
     require("../feedback/store").alert(`Wallet order ${order.id} was paid a different amount`, { details: `paid ${paid} paise, expected ${order.amount_paise}` }).catch(() => {});
     return { order: Number(order.id), credited: false };
   }
-  const claimed = await store.claimPaid(link.id, pay?.id || "");
-  if (!claimed) return { order: Number(order.id), credited: false, repeat: true };
-  const item = await skuOf(claimed.sku);
-  if (!item) return { order: Number(order.id), credited: false };
-  const ref = `order-${claimed.id}`;
-  if (item.kind === "plan") {
-    await store.setPlan(claimed.user_id, item.id, item.credits, { what: item.name, ref });
-    await clearManualOnPurchase(claimed.user_id);
+  let claimed = await store.claimPaid(link.id, pay?.id || "");
+  if (!claimed) {
+    // Claimed before. When that delivery failed between the claim and the
+    // credits, this one finishes the job: the ledger reference below adds
+    // them once, however many deliveries arrive (2026-12-24).
+    const now = await store.orderByProvider(link.id);
+    if (!now || now.status !== "paid") {
+      if (now && now.status === "expired") alertNotCredited(now, "The payment arrived after its page had expired or been cancelled.");
+      return { order: Number(order.id), credited: false, repeat: true };
+    }
+    claimed = now;
   }
-  else await store.addPack(claimed.user_id, item.credits, { what: item.name, ref });
+  const item = await itemOf(claimed);
+  if (!item) {
+    alertNotCredited(claimed, `The plan or pack "${claimed.sku}" no longer exists.`);
+    return { order: Number(order.id), credited: false };
+  }
+  const ref = `order-${claimed.id}`;
+  let added;
+  if (item.kind === "plan") {
+    added = await store.setPlan(claimed.user_id, item.id, item.credits, { what: item.name, ref });
+    if (added) await clearManualOnPurchase(claimed.user_id);
+  }
+  else added = await store.addPack(claimed.user_id, item.credits, { what: item.name, ref });
+  if (!added) return { order: Number(order.id), credited: false, repeat: true };
   notify(claimed.user_id, "Credits Added", `${item.name} is active. ${item.credits.toLocaleString("en-IN")} credits were added to your wallet.`);
   return { order: Number(claimed.id), credited: true, userId: Number(claimed.user_id) };
 }
@@ -476,7 +530,7 @@ async function onRefund(event) {
   const order = await store.orderByPayment(r.payment_id);
   if (!order) return null; // not a wallet payment
   if (event.event === "refund.created" && r.status !== "processed") return { order: Number(order.id), pending: true };
-  const item = await skuOf(order.sku);
+  const item = await itemOf(order);
   if (!item) return { order: Number(order.id), reversed: 0 };
   const amount = Number(order.amount_paise) || 1;
   const refunded = Math.min(amount, Number(r.amount) || 0);
@@ -514,6 +568,6 @@ async function grant(userId, { plan, credits, days, note }) {
 module.exports = {
   DEFAULTS, mode, table, minutesOf, turnCost, charge, chargeTurn, chargeAction, allowed, balance,
   summary, buy, onWebhook, grant, canSell, notify, BuyError, MODES, skuOf, envPrices,
-  manualPlans, manualFor, setManual, clearManualOnPurchase, UNLIMITED, hasPaidCredits,
+  manualPlans, manualFor, setManual, clearManualOnPurchase, UNLIMITED, hasPaidCredits, hasBoughtCredits,
   ordersFor, orderStatus, returnUrl,
 };

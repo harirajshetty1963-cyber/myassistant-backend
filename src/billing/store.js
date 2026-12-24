@@ -63,6 +63,10 @@ function migrate() {
       CREATE INDEX IF NOT EXISTS idx_worders_user ON wallet_orders(user_id, id DESC);
       -- Paise refunded so far: refunds come one at a time (2026-12-14).
       ALTER TABLE wallet_orders ADD COLUMN IF NOT EXISTS refunded_paise BIGINT NOT NULL DEFAULT 0;
+      -- What the order bought, as sold (2026-12-24; empty on older orders).
+      ALTER TABLE wallet_orders ADD COLUMN IF NOT EXISTS kind TEXT NOT NULL DEFAULT '';
+      ALTER TABLE wallet_orders ADD COLUMN IF NOT EXISTS credits INTEGER NOT NULL DEFAULT 0;
+      ALTER TABLE wallet_orders ADD COLUMN IF NOT EXISTS item_name TEXT NOT NULL DEFAULT '';
       CREATE UNIQUE INDEX IF NOT EXISTS idx_worders_provider ON wallet_orders(provider, provider_id) WHERE provider_id <> '';
       CREATE TABLE IF NOT EXISTS billing_settings (
         key TEXT PRIMARY KEY, value JSONB NOT NULL, updated_at BIGINT NOT NULL
@@ -172,11 +176,13 @@ async function ledger(userId, limit = 30) {
 }
 
 /* ---------------- orders ---------------- */
-async function createOrder({ userId, sku, amountPaise }) {
+async function createOrder({ userId, sku, amountPaise, item = {} }) {
   await migrate();
   return one(
-    `INSERT INTO wallet_orders (user_id, sku, amount_paise, created_at) VALUES ($1,$2,$3,$4) RETURNING *`,
-    [Number(userId), sku, Math.round(amountPaise), Date.now()]);
+    `INSERT INTO wallet_orders (user_id, sku, amount_paise, created_at, kind, credits, item_name)
+     VALUES ($1,$2,$3,$4,$5,$6,$7) RETURNING *`,
+    [Number(userId), sku, Math.round(amountPaise), Date.now(),
+      String(item.kind || ""), Math.round(Number(item.credits) || 0), String(item.name || "")]);
 }
 async function attachOrder(id, { providerId, url }) {
   return one("UPDATE wallet_orders SET provider_id = $2, url = $3 WHERE id = $1 RETURNING *", [Number(id), providerId, url]);

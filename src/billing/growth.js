@@ -152,9 +152,14 @@ async function redeem(userId, code) {
      ON CONFLICT (referred_id) DO NOTHING RETURNING referred_id`, [uid, referrer, Date.now()]);
   if (!made) throw new GrowthError("used", "An invite code has already been used on this account.");
   if (c.friend) await store.addPack(uid, c.friend, { what: "Invite code credits", ref: `invite-friend-${uid}` });
-  const n = Number((await one("SELECT COUNT(*)::int AS n FROM referrals WHERE referrer_id = $1", [referrer])).n);
+  // Rewards already PAID, from the referrer's own ledger (2026-12-24). The
+  // referrals rows go when a friend deletes their account, so counting them
+  // let one phone number earn the reward again and again.
+  await store.migrate();
+  const n = Number((await one(
+    "SELECT COUNT(*)::int AS n FROM wallet_ledger WHERE user_id = $1 AND ref LIKE 'invite-referrer-%'", [referrer])).n);
   let referrerPaid = false;
-  if (c.referrer && n <= c.maxReferrals) {
+  if (c.referrer && n < c.maxReferrals) {
     referrerPaid = await store.addPack(referrer, c.referrer, { what: "A friend joined with your code", ref: `invite-referrer-${uid}` });
   }
   return { friendCredits: c.friend, referrer, referrerPaid };
