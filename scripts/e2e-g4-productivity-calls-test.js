@@ -1112,7 +1112,8 @@ let analysisReply = () => "{}";
       assert.strictEqual((await api("GET", `/agent-call/${id}`)).json.state, "dialing", "a stale attempt settled the call");
       await webhook({ id: second.execId, status: "completed", conversation_duration: 18,
         transcript: "assistant: Is the car ready?\nuser: Yes, it is ready, he can pick it up at six." });
-      assert.strictEqual((await api("GET", `/agent-call/${id}`)).json.state, "completed");
+      // The words are read (state "summarizing") after the webhook is answered.
+      await waitFor(async () => (await api("GET", `/agent-call/${id}`)).json.state === "completed", 3000, "the completed call");
       await waitFor(() => pushesTo(me).some((p) => p.title === "Call to Anil Rao Completed"), 3000, "the outcome push");
       await waitFor(() => db.one(`SELECT 1 FROM task_outcomes WHERE external_id=$1 AND status='completed'`, [id]),
         3000, "completed row");
