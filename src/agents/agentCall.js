@@ -59,9 +59,9 @@ function enabled() {
 }
 
 // ---------------- IN-MEMORY CALL STORE ----------------
-// Calls live minutes, not days: a Map with TTL is enough. A pod restart
-// drops pending redial timers — the push on the final outcome is the
-// contract the user can rely on, not the timer.
+// Calls live minutes, not days: a Map with TTL is enough. A copy of each
+// call under way is kept in the database (agents/liveCalls.js), so a restart
+// mid-call still hears how it went; a redial waits in the job queue.
 
 const calls = new Map(); // id -> record
 const CALL_TTL_MS = 15 * 60 * 1000;
@@ -412,6 +412,35 @@ async function stopBolna(execId) {
   return r.ok;
 }
 
+/** A call this process does not hold (it restarted mid-call): taken back
+ *  from the database into the maps. Null when it is settled or unknown. */
+async function restore(find) {
+  const live = require("./liveCalls");
+  const rec = await find(live);
+  if (!rec || !rec.id) return null;
+  const held = calls.get(rec.id);
+  if (held) return held;
+  rec.createdAt = Date.now(); // restart the TTL clock here
+  // Whoever was waiting on the old process may be gone: push the outcome.
+  rec.pushOutcome = true;
+  calls.set(rec.id, rec);
+  if (rec.bolnaExec) bolnaExecs.set(rec.bolnaExec, rec);
+  console.log(`agent-call: picked up call ${rec.id} after a restart`);
+  return rec;
+}
+
+/** One delivery from the calling service, whichever process placed the call. */
+async function delivered(body) {
+  const execId = String(body?.id || body?.execution_id || "");
+  if (execId && !bolnaExecs.has(execId)) await restore((l) => l.byExec(execId));
+  return bolnaWebhook(body);
+}
+
+/** The call with this id, here or in the database. */
+async function find(id) {
+  return calls.get(id) || restore((l) => l.byId(id)).catch(() => null);
+}
+
 /** Webhook: the raw execution, POSTed several times as status advances —
  *  handlers must be idempotent, and "completed" alone does NOT mean anyone
  *  spoke (a voicemail pickup completes with conversation_duration 0). */
@@ -477,6 +506,7 @@ function bolnaWebhook(body) {
   if (!TERMINAL.has(status)) {
     if (rec.state === "dialing" && /progress|answered|connected|started|ongoing/.test(status)) {
       rec.state = "in_progress";
+      require("./liveCalls").save(rec);
     } else if (!["queued", "scheduled", "rescheduled", "initiated", "ringing", "in-progress", "in_progress", "call-disconnected"].includes(status)) {
       console.warn("bolna: unfamiliar status", JSON.stringify(status), "— treated as still running");
     }
@@ -673,6 +703,8 @@ function handleNoAnswer(rec) {
     `${rec.selfCall ? "You" : rec.contactName} didn't pick up. ` +
     `I'll call again in ${mins} minute${mins === 1 ? "" : "s"} and let you know.`;
   rec.pushOutcome = true;
+  // This attempt is over: a repeated report must not queue a second redial.
+  require("./liveCalls").remove(rec.id);
 
   // THE RETRY IS A JOB, NOT A TIMER.
   //
@@ -790,6 +822,7 @@ async function redial(rec) {
 
 async function placeByProvider(rec) {
   const ref = await bolnaPlaceCall({ to: rec.to, rec });
+  require("./liveCalls").save(rec);
   // A call went out, so whatever was wrong has been fixed.
   trouble.callerRejectedAt = 0;
   return ref;
@@ -904,6 +937,7 @@ function relayDown() {
 function settle(rec) {
   try {
     if (!["completed", "failed", "no_answer"].includes(rec.state)) return;
+    require("./liveCalls").remove(rec.id);
     if (rec.retryPending) return; // not final — a redial is on the clock
     require("../outcomes/store")
       .updateByExternalId(rec.id, {
@@ -976,6 +1010,7 @@ async function closeStale({ olderThanMs = STALE_MS } = {}) {
   await require("../outcomes/store").migrate();
   const now = Date.now();
   const cutoff = now - olderThanMs;
+  await require("./liveCalls").purge(now).catch(() => {});
   await db.run(
     `DELETE FROM task_outcomes t
       WHERE t.kind = 'agent_call' AND t.status = 'dialing' AND t.external_id <> ''
@@ -1185,19 +1220,21 @@ function pickGender(g) {
 // the caller names the call by the reference it was given.
 
 /** What the caller tells us for the user; kept on the call and in the outcome. */
-function toolNote({ call_ref, note }) {
-  const rec = calls.get(String(call_ref || ""));
+async function toolNote({ call_ref, note }) {
+  const rec = await find(String(call_ref || ""));
   const text = String(note || "").replace(/\s+/g, " ").trim().slice(0, 400);
   if (!rec) return { ok: false, error: "unknown call" };
   if (!text) return { ok: false, error: "empty note" };
   rec.notes = rec.notes || [];
   if (rec.notes.length < 5 && !rec.notes.includes(text)) rec.notes.push(text);
+  // Only while it is under way: a late note must not bring a settled call back.
+  if (["dialing", "in_progress"].includes(rec.state)) require("./liveCalls").save(rec);
   return { ok: true, saved: true };
 }
 
 /** When the user is free on a day — from their Google calendar, when linked. */
 async function toolFreeTime({ call_ref, day }) {
-  const rec = calls.get(String(call_ref || ""));
+  const rec = await find(String(call_ref || ""));
   if (!rec || !rec.userId) return { status: "unknown", reason: "unknown call" };
   const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(day || "").trim());
   if (!m) return { status: "unknown", reason: "day must be YYYY-MM-DD" };
@@ -1247,6 +1284,8 @@ module.exports = {
   enabled,
   provider,
   bolnaWebhook,
+  delivered,
+  find,
   stopBolna,
   start,
   status,
@@ -1260,6 +1299,7 @@ module.exports = {
   _dayCounts: dayCounts,
   // For tests: the live call map and the completion step.
   _calls: calls,
+  _execs: bolnaExecs,
   _finishCompleted: finishCompleted,
   // For tests: the failure bookkeeping, and a way to clear it.
   _trouble: trouble,

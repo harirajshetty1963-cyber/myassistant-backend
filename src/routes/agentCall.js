@@ -115,7 +115,7 @@ function callServiceFailedLine(name) {
 }
 
 router.get("/:id", async (req, res) => {
-  const rec = agent.get(String(req.params.id));
+  const rec = await agent.find(String(req.params.id));
   // Transcripts and outcomes are the caller's own business only.
   if (rec && rec.userId && String(rec.userId) !== String(req.user?.sub)) {
     return res.status(404).json({ error: "unknown call" });
@@ -153,12 +153,10 @@ function providerWebhook(envKey, handle) {
     if (!key || !safeEqual(String(req.params.secret || ""), want)) {
       return res.status(404).json({ error: "not found" });
     }
-    try {
-      handle(req.body || {});
-    } catch (e) {
-      console.error(`${envKey} webhook failed:`, e.message);
-    }
-    res.json({ ok: true });
+    Promise.resolve()
+      .then(() => handle(req.body || {}))
+      .catch((e) => console.error(`${envKey} webhook failed:`, e.message))
+      .then(() => res.json({ ok: true }));
   });
   // MID-CALL TOOLS: the live call asks us something (note_for_user,
   // check_free_time — callAgentConfig.apiTools). Same secret, same
@@ -192,6 +190,6 @@ function providerWebhook(envKey, handle) {
   return r;
 }
 
-const bolnaWebhooks = providerWebhook("BOLNA_API_KEY", agent.bolnaWebhook);
+const bolnaWebhooks = providerWebhook("BOLNA_API_KEY", agent.delivered);
 
 module.exports = { router, bolnaWebhooks };

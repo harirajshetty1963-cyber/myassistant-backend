@@ -216,6 +216,7 @@ const USER_TABLES = [
   // Legacy tables, taken out of init() on 2026-08-10 but never DROPped, so
   // a database created before that date may still hold them.
   ["memories", "user_id"],
+  ["agent_call_live", "user_id"], // calls under way (agents/liveCalls.js)
   ["agent_calls", "user_id"], // TEXT id — compared as text, which is fine
   ["agent_call_settings", "user_id"],
   ["subscriptions", "user_id"],

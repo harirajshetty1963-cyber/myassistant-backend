@@ -1038,6 +1038,32 @@ let analysisReply = () => "{}";
       assert.strictEqual(mine[0].ok, true);
     });
 
+    await atest("a restart mid-call: the report still settles it, once, and the user is not told it was lost", async () => {
+      const agent = require("../src/agents/agentCall");
+      const r = await api("POST", "/agent-call",
+        { body: { toNumber: "+919845000009", contactName: "Meena Rao", task: "tell her the papers are ready" } });
+      const id = r.json.id;
+      const ex = bolnaCalls[bolnaCalls.length - 1].execId;
+      const kept = () => db.one("SELECT exec_id FROM agent_call_live WHERE id=$1", [id]);
+      await waitFor(kept, 3000, "the call to be kept");
+      const restart = () => { agent._calls.clear(); agent._execs.clear(); };
+      restart();
+      assert.strictEqual((await api("GET", `/agent-call/${id}`)).json.state, "dialing", "still under way after the restart");
+      restart();
+      assert.strictEqual((await api("GET", `/agent-call/${id}`, { token: T2 })).status, 404, "never another user's");
+      restart();
+      const report = { id: ex, status: "completed", conversation_duration: 18,
+        transcript: "assistant: Hello, the papers are ready.\nuser: Okay, thank you." };
+      await webhook(report);
+      const row = await waitFor(() => db.one(
+        `SELECT * FROM task_outcomes WHERE external_id=$1 AND status='completed'`, [id]), 3000, "completed row");
+      assert.match(row.transcript, /thank you/);
+      await waitFor(async () => !(await kept()), 3000, "the kept copy to go");
+      restart();
+      await webhook({ ...report, status: "failed" });
+      assert.strictEqual((await db.one(`SELECT status FROM task_outcomes WHERE external_id=$1`, [id])).status, "completed");
+    });
+
     await atest("another user cannot read the call", async () => {
       assert.strictEqual((await api("GET", `/agent-call/${callId}`, { token: T2 })).status, 404);
       assert.strictEqual((await api("GET", `/agent-call/${callId}`, { token: null })).status, 401);

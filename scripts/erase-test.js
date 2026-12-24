@@ -107,7 +107,7 @@ async function atest(name, fn) {
 /** Every lazily-created table too: the guard cannot judge what it cannot see. */
 async function ensureEveryTable() {
   await db.init();
-  for (const m of [
+  for (const m of ["agents/liveCalls", 
     "actions/store", "agents/tasks", "live/recorder", "memory/recent",
     "outcomes/store", "practice/store", "records/store", "routes/contacts",
     "routes/usage", "services/email", "services/pendingPush",
