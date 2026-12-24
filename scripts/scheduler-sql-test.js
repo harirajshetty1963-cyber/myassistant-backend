@@ -137,6 +137,29 @@ async function test(name, fn) {
     assert.strictEqual(sent.filter((s) => s.kind === "person_date").length, 0, "once per date");
   });
 
+  await test("a few people at a time: all are reached, one failure stops nobody", async () => {
+    const { each } = require("../src/infra/each");
+    const reached = [];
+    let open = 0, most = 0;
+    const warn = console.warn;
+    const said = [];
+    console.warn = (m) => said.push(m);
+    try {
+      const r = await each([...Array(50).keys()], async (n) => {
+        most = Math.max(most, ++open);
+        await new Promise((done) => setTimeout(done, 5));
+        open--;
+        if (n === 3) throw new Error("no such token");
+        reached.push(n);
+      }, { atOnce: 6, name: "test" });
+      assert.deepStrictEqual(r, { done: 49, failed: 1 });
+    } finally { console.warn = warn; }
+    assert.strictEqual(reached.length, 49);
+    assert.strictEqual(most, 6);
+    assert.deepStrictEqual(said, ["test: 1 of 50 failed, first: no such token"]);
+    assert.deepStrictEqual(await each(null, () => {}), { done: 0, failed: 0 });
+  });
+
   await db.run(`DELETE FROM person_dates WHERE user_id = ANY($1::int[])`, [users.map((u) => u.id)]);
   await db.run(`DELETE FROM clients WHERE user_id = ANY($1::int[])`, [users.map((u) => u.id)]);
   await db.run(`DELETE FROM users WHERE id = ANY($1::int[])`, [users.map((u) => u.id)]);

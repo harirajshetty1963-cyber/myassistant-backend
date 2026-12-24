@@ -26,6 +26,7 @@
  * without a clock or a database; sweep() only gathers facts and sends.
  */
 const S = require("./streak");
+const { each } = require("../infra/each");
 
 const DAY_MS = 86_400_000;
 const RECENT_MS = 14 * DAY_MS;
@@ -165,15 +166,15 @@ async function sweep({ now = Date.now(), deps = defaultDeps(), env = process.env
   if (!enabled(env)) return 0;
   const users = await deps.candidates(now - RECENT_MS);
   let sent = 0;
-  for (const u of users || []) {
+  await each(users || [], async (u) => {
     try {
       const tz = tzOf(u);
       const hour = S.localHour(now, tz);
       const day = S.localDay(now, tz);
       if (hour !== EVENING_HOUR && hour !== GUARD_HOUR &&
-          !(hour === WEEKLY_HOUR && S.weekday(day) === 0)) continue;
-      if (quietAt(hour, env)) continue;
-      if (await deps.sentToday(u.id, day)) continue;
+          !(hour === WEEKLY_HOUR && S.weekday(day) === 0)) return;
+      if (quietAt(hour, env)) return;
+      if (await deps.sentToday(u.id, day)) return;
       const s = await deps.summary(u.id, day, tz);
       const pick = pickNudge({
         hour,
@@ -187,13 +188,13 @@ async function sweep({ now = Date.now(), deps = defaultDeps(), env = process.env
         streak: s.streak,
         week: s.week,
       }, env);
-      if (!pick) continue;
-      if (!(await deps.claim(u.id, day, pick.kind))) continue;
+      if (!pick) return;
+      if (!(await deps.claim(u.id, day, pick.kind))) return;
       if (await deps.send(u, pick)) sent++;
     } catch (e) {
       console.warn("momentum nudge failed:", e.message);
     }
-  }
+  }, { name: "momentum nudges" });
   return sent;
 }
 

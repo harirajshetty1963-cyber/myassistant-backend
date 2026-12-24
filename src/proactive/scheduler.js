@@ -27,6 +27,7 @@
  * Friday's proposal is a reason to uninstall.
  */
 const { query, one, run } = require("../db");
+const { each } = require("../infra/each");
 const push = require("../services/push");
 const { offsetOr } = require("../services/tz");
 const commitments = require("../commitments/service");
@@ -216,20 +217,20 @@ async function sweepMeetings() {
   const gapi = require("../google/api");
   let sent = 0;
 
-  for (const u of users) {
+  await each(users, async (u) => {
     let prep;
     try {
       prep = await gapi.meetingPrep(u.id);
     } catch (_) {
-      continue;
+      return;
     }
-    if (!prep?.event?.start) continue;
+    if (!prep?.event?.start) return;
 
     const startsIn = new Date(prep.event.start).getTime() - Date.now();
     // Only the window just before it starts. Too early and it is forgotten;
     // after it starts it is useless.
-    if (startsIn <= 0 || startsIn > MEETING_LEAD_MS) continue;
-    if (await alreadyBriefed(u.id, prep.event.id)) continue;
+    if (startsIn <= 0 || startsIn > MEETING_LEAD_MS) return;
+    if (await alreadyBriefed(u.id, prep.event.id)) return;
 
     const extra = await buildBrief(u.id, prep.event);
     const mins = Math.max(1, Math.round(startsIn / 60000));
@@ -254,7 +255,7 @@ async function sweepMeetings() {
       await markBriefed(u.id, prep.event.id);
       sent++;
     } catch (_) {}
-  }
+  }, { name: "meeting briefs" });
   return sent;
 }
 
@@ -365,8 +366,8 @@ async function sweepMorningBriefs() {
   const { buildBrief } = require("../services/brief");
   let sent = 0;
 
-  for (const u of users) {
-    if (Number(u.brief_push) === 0) continue; // turned off by voice
+  await each(users, async (u) => {
+    if (Number(u.brief_push) === 0) return; // turned off by voice
     const tz = tzOffsetOf(u);
     const h = localHour(tz);
     // The user's chosen hour (set_morning_brief) beats the deployment
@@ -375,18 +376,18 @@ async function sweepMorningBriefs() {
       u.brief_hour !== null && Number.isFinite(Number(u.brief_hour))
         ? Number(u.brief_hour)
         : MORNING_HOUR;
-    if (h < wantHour || h >= wantHour + MORNING_WINDOW_H) continue;
-    if (inQuietHours(tz)) continue;
+    if (h < wantHour || h >= wantHour + MORNING_WINDOW_H) return;
+    if (inQuietHours(tz)) return;
 
     const k = `morning:${u.id}:${localDateKey(tz)}`;
     const seen = await one(`SELECT v FROM kv WHERE k=$1`, [k]).catch(() => null);
-    if (seen) continue;
+    if (seen) return;
 
     let b;
     try {
       b = await buildBrief(u.id, { tzOffsetMin: tz });
     } catch (_) {
-      continue;
+      return;
     }
 
     // Mark the day either way: an empty morning stays quiet, and a
@@ -419,7 +420,7 @@ async function sweepMorningBriefs() {
       );
       if (ok) sent++;
     } catch (_) {}
-  }
+  }, { name: "morning briefs" });
   return sent;
 }
 
@@ -450,10 +451,10 @@ async function sweepPersonDates() {
   ).catch((e) => { console.warn("date reminder sweep: user scan failed —", e.message); return []; });
   let sent = 0;
 
-  for (const u of users) {
+  await each(users, async (u) => {
     const tz = tzOffsetOf(u);
     const h = localHour(tz);
-    if (h < 8 || h >= 21 || inQuietHours(tz)) continue;
+    if (h < 8 || h >= 21 || inQuietHours(tz)) return;
 
     const tomorrow = new Date(Date.now() + tz * 60_000 + 86_400_000);
     const rows = await query(
@@ -485,7 +486,7 @@ async function sweepPersonDates() {
         if (ok) sent++;
       } catch (_) {}
     }
-  }
+  }, { name: "date reminders" });
   return sent;
 }
 
